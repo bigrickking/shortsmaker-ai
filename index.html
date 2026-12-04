@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#080b14">
+<title>SHORTSMAKER AI PRO GLOBAL</title>
+
+<style>
+*{box-sizing:border-box}
+
+body{
+ margin:0;
+ background:#080b14;
+ color:white;
+ font-family:Arial,sans-serif;
+}
+
+header{
+ background:#111a2c;
+ padding:20px;
+ text-align:center;
+ border-bottom:1px solid #263955;
+}
+
+.logo{
+ font-size:24px;
+ font-weight:bold;
+ color:#39caff;
+}
+
+.container{
+ max-width:1100px;
+ margin:auto;
+ padding:20px;
+}
+
+h1{text-align:center;font-size:29px}
+h2{font-size:19px;color:#42caff}
+
+.card{
+ background:#111a2a;
+ border:1px solid #293953;
+ border-radius:14px;
+ padding:20px;
+ margin-bottom:18px;
+}
+
+input,select,textarea{
+ width:100%;
+ padding:13px;
+ margin:8px 0 15px;
+ border:1px solid #35435c;
+ border-radius:8px;
+ background:#080f1d;
+ color:white;
+ font-size:15px;
+}
+
+textarea{min-height:75px}
+
+button{
+ border:0;
+ border-radius:9px;
+ padding:13px 18px;
+ margin:4px;
+ background:#167dff;
+ color:white;
+ font-weight:bold;
+ cursor:pointer;
+}
+
+button:hover{opacity:.85}
+
+.primary{
+ width:100%;
+ background:linear-gradient(90deg,#087cff,#773dff);
+}
+
+.grid{
+ display:grid;
+ grid-template-columns:1fr 320px;
+ gap:20px;
+}
+
+.scene{
+ background:#0b1424;
+ padding:15px;
+ margin:12px 0;
+ border-radius:10px;
+ border:1px solid #30405b;
+}
+
+.preview{
+ text-align:center;
+ position:sticky;
+ top:10px;
+ height:max-content;
+}
+
+canvas{
+ width:220px;
+ max-width:100%;
+ border-radius:12px;
+ border:2px solid #394d71;
+}
+
+.small{
+ font-size:12px;
+ color:#9aabc5;
+}
+
+#status{color:#42d5ff}
+
+.progress{
+ background:#293750;
+ height:8px;
+ border-radius:10px;
+ overflow:hidden;
+}
+
+#bar{
+ width:0;
+ height:100%;
+ background:#39caff;
+}
+
+@media(max-width:750px){
+ .grid{grid-template-columns:1fr}
+ .preview{position:static;grid-row:1}
+}
+</style>
+</head>
+
+<body>
+
+<header>
+ <div class="logo">▶ SHORTSMAKER AI PRO</div>
+ <div class="small">GLOBAL VIDEO STUDIO</div>
+</header>
+
+<div class="container">
+
+<h1>나만의 글로벌 쇼츠 제작소 🌍</h1>
+
+<div class="grid">
+
+<main>
+
+<div class="card">
+
+<h2>🌐 언어 선택</h2>
+
+<select id="language">
+<option value="ko">한국어</option>
+<option value="en">English</option>
+<option value="ja">日本語</option>
+<option value="zh-CN">简体中文</option>
+<option value="zh-TW">繁體中文</option>
+<option value="ru">Русский</option>
+<option value="ar">العربية</option>
+<option value="hi">हिन्दी</option>
+<option value="es">Español</option>
+<option value="fr">Français</option>
+<option value="de">Deutsch</option>
+<option value="pt">Português</option>
+<option value="id">Indonesia</option>
+<option value="vi">Tiếng Việt</option>
+<option value="th">ไทย</option>
+<option value="tr">Türkçe</option>
+<option value="it">Italiano</option>
+<option value="nl">Nederlands</option>
+<option value="pl">Polski</option>
+<option value="uk">Українська</option>
+</select>
+
+<h2>✍️ 영상 주제</h2>
+
+<input id="topic"
+placeholder="예: 세계에서 가장 신비한 장소">
+
+<button class="primary" onclick="generate()">
+✨ 쇼츠 대본 만들기
+</button>
+
+</div>
+
+<div class="card">
+
+<h2>🎬 장면 편집</h2>
+
+<div id="scenes"></div>
+
+<button onclick="addScene()">+ 장면 추가</button>
+
+</div>
+
+<div class="card">
+
+<h2>🎙️ 음성 미리듣기</h2>
+
+<button onclick="playVoice()">▶ 음성 재생</button>
+<button onclick="stopVoice()">■ 정지</button>
+
+<p class="small">
+기기에 설치된 브라우저 음성 엔진을 사용합니다.
+언어별 음성 제공 여부는 기기에 따라 다릅니다.
+</p>
+
+</div>
+
+<div class="card">
+
+<h2>💾 프로젝트 저장</h2>
+
+<button onclick="saveProject()">프로젝트 저장</button>
+<button onclick="document.getElementById('projectFile').click()">
+프로젝트 불러오기
+</button>
+
+<input id="projectFile" type="file"
+accept=".json" hidden>
+
+</div>
+
+<div class="card">
+
+<h2>🎞️ 쇼츠 영상 제작</h2>
+
+<label>장면당 시간</label>
+
+<select id="duration">
+<option value="2">2초</option>
+<option value="3" selected>3초</option>
+<option value="4">4초</option>
+<option value="5">5초</option>
+</select>
+
+<button class="primary" onclick="renderVideo()">
+🚀 영상 만들기
+</button>
+
+<div class="progress">
+<div id="bar"></div>
+</div>
+
+<p id="status">제작 준비 완료</p>
+
+<a id="download" style="display:none">
+<button class="primary">📥 영상 다운로드</button>
+</a>
+
+<p class="small">
+영상은 WebM 형식으로 저장됩니다.
+음성 미리듣기는 영상에 포함되지 않습니다.
+</p>
+
+</div>
+
+</main>
+
+<aside class="preview">
+
+<div class="card">
+
+<h2>📱 영상 미리보기</h2>
+
+<canvas id="screen"
+width="720"
+height="1280"></canvas>
+
+<p class="small">9:16 세로형 영상</p>
+
+</div>
+
+</aside>
+
+</div>
+</div>
+
+<script>
+
+const canvas=document.getElementById("screen");
+const ctx=canvas.getContext("2d");
+
+let scenes=[];
+let
