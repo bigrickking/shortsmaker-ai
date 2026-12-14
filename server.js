@@ -1,1 +1,836 @@
+/**
+ * SHORTSMAKER AI PRO GLOBAL
+ * Backend Server 4.0
+ * Node.js / Railway
+ */
 
+const http = require("node:http");
+const { URL } = require("node:url");
+
+const PORT = Number(process.env.PORT || 3000);
+
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+const PIXABAY_API_KEY = process.env.PIXABAY_API_KEY;
+
+const OPENAI_MODEL =
+  process.env.OPENAI_MODEL || "gpt-4o-mini";
+
+const MAX_BODY_SIZE = 2 * 1024 * 1024;
+
+// 허용할 프런트엔드 주소
+const ALLOWED_ORIGINS = new Set(
+  (
+    process.env.ALLOWED_ORIGINS ||
+    "https://bigrickking.github.io,http://localhost:5500,http://127.0.0.1:5500"
+  )
+    .split(",")
+    .map(x => x.trim())
+    .filter(Boolean)
+);
+
+
+// =====================================
+// JSON RESPONSE
+// =====================================
+
+function sendJSON(res, status, data) {
+
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store"
+  });
+
+  res.end(JSON.stringify(data));
+
+}
+
+
+// =====================================
+// CORS
+// =====================================
+
+function applyCORS(req, res) {
+
+  const origin = req.headers.origin;
+
+  res.setHeader("Vary", "Origin");
+
+  res.setHeader(
+    "Access-Control-Allow-Methods",
+    "GET, POST, OPTIONS"
+  );
+
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, Authorization"
+  );
+
+  if (!origin) return true;
+
+  if (
+    ALLOWED_ORIGINS.has("*") ||
+    ALLOWED_ORIGINS.has(origin) ||
+    (
+      origin === "null" &&
+      process.env.ALLOW_NULL_ORIGIN === "true"
+    )
+  ) {
+
+    res.setHeader(
+      "Access-Control-Allow-Origin",
+      origin
+    );
+
+    return true;
+
+  }
+
+  return false;
+
+}
+
+
+// =====================================
+// REQUEST BODY
+// =====================================
+
+function readJSON(req) {
+
+  return new Promise((resolve, reject) => {
+
+    let body = "";
+    let size = 0;
+
+    req.on("data", chunk => {
+
+      size += chunk.length;
+
+      if (size > MAX_BODY_SIZE) {
+
+        const error = new Error(
+          "Request body too large"
+        );
+
+        error.statusCode = 413;
+
+        reject(error);
+
+        req.pause();
+
+        return;
+
+      }
+
+      body += chunk.toString("utf8");
+
+    });
+
+    req.on("end", () => {
+
+      if (!body) {
+
+        resolve({});
+
+        return;
+
+      }
+
+      try {
+
+        resolve(JSON.parse(body));
+
+      } catch {
+
+        const error = new Error(
+          "Invalid JSON request"
+        );
+
+        error.statusCode = 400;
+
+        reject(error);
+
+      }
+
+    });
+
+    req.on("error", reject);
+
+  });
+
+}
+
+
+// =====================================
+// OPENAI AI ENGINE
+// =====================================
+
+async function openAIJson(systemPrompt, userData) {
+
+  if (!OPENAI_API_KEY) {
+
+    const error = new Error(
+      "OPENAI_API_KEY is missing in Railway Variables."
+    );
+
+    error.statusCode = 503;
+
+    throw error;
+
+  }
+
+  const response = await fetch(
+    "https://api.openai.com/v1/chat/completions",
+    {
+
+      method: "POST",
+
+      headers: {
+
+        "Authorization":
+          `Bearer ${OPENAI_API_KEY}`,
+
+        "Content-Type":
+          "application/json"
+
+      },
+
+      body: JSON.stringify({
+
+        model: OPENAI_MODEL,
+
+        temperature: 0.7,
+
+        response_format: {
+          type: "json_object"
+        },
+
+        messages: [
+
+          {
+            role: "system",
+            content: systemPrompt
+          },
+
+          {
+            role: "user",
+            content: JSON.stringify(userData)
+          }
+
+        ]
+
+      })
+
+    }
+  );
+
+  const result = await response.json();
+
+  if (!response.ok) {
+
+    const error = new Error(
+      result.error?.message ||
+      "OpenAI API request failed"
+    );
+
+    error.statusCode = response.status;
+
+    throw error;
+
+  }
+
+  const content =
+    result.choices?.[0]?.message?.content;
+
+  if (!content) {
+
+    throw new Error(
+      "AI returned an empty response."
+    );
+
+  }
+
+  return JSON.parse(content);
+
+}
+
+
+// =====================================
+// AI SHORT VIDEO GENERATOR
+// =====================================
+
+async function generateVideo(body) {
+
+  const topic = String(
+    body.topic ||
+    body.prompt ||
+    body.subject ||
+    ""
+  ).trim();
+
+  if (!topic) {
+
+    const error = new Error(
+      "Please enter a video topic."
+    );
+
+    error.statusCode = 400;
+
+    throw error;
+
+  }
+
+  const language =
+    body.language || "ko";
+
+  const duration =
+    Number(body.duration || 60);
+
+  const platform =
+    body.platform || "YouTube Shorts";
+
+  const style =
+    body.style || "Professional";
+
+  const systemPrompt = `
+
+You are SHORTSMAKER AI PRO GLOBAL.
+
+Create original professional short-form video scripts.
+
+Requirements:
+
+1. Create engaging opening hooks.
+2. Create original narration.
+3. Divide the video into scenes.
+4. Create subtitles for each scene.
+5. Provide visual descriptions.
+6. Provide footage search keywords.
+7. Create hashtags.
+8. Optimize for short-form platforms.
+9. Never copy existing copyrighted videos.
+10. Respond in the requested language.
+
+Return valid JSON with:
+
+{
+  "title": "",
+  "hook": "",
+  "description": "",
+  "narration": "",
+  "scenes": [
+    {
+      "scene": 1,
+      "duration": 10,
+      "visual": "",
+      "narration": "",
+      "subtitle": "",
+      "searchKeywords": ""
+    }
+  ],
+  "captions": [],
+  "hashtags": [],
+  "language": "",
+  "platform": ""
+}
+
+`;
+
+  return await openAIJson(
+    systemPrompt,
+    {
+      topic,
+      language,
+      duration,
+      platform,
+      style
+    }
+  );
+
+}
+
+
+// =====================================
+// AI BLOG GENERATOR
+// =====================================
+
+async function generateBlog(body) {
+
+  const topic = String(
+    body.topic ||
+    body.prompt ||
+    ""
+  ).trim();
+
+  if (!topic) {
+
+    const error = new Error(
+      "Please enter a blog topic."
+    );
+
+    error.statusCode = 400;
+
+    throw error;
+
+  }
+
+  const language =
+    body.language || "ko";
+
+  const systemPrompt = `
+
+You are SHORTSMAKER AI PRO GLOBAL BLOG ENGINE.
+
+Create original professional SEO-friendly blog content.
+
+Return valid JSON:
+
+{
+  "title": "",
+  "subtitle": "",
+  "content": "",
+  "summary": "",
+  "tags": [],
+  "metaDescription": ""
+}
+
+Write in the requested language.
+
+`;
+
+  return await openAIJson(
+    systemPrompt,
+    {
+      topic,
+      language
+    }
+  );
+
+}
+
+
+// =====================================
+// PIXABAY MEDIA SEARCH
+// =====================================
+
+async function searchPixabay(url) {
+
+  if (!PIXABAY_API_KEY) {
+
+    const error = new Error(
+      "PIXABAY_API_KEY is missing in Railway Variables."
+    );
+
+    error.statusCode = 503;
+
+    throw error;
+
+  }
+
+  const query =
+    url.searchParams.get("q") || "nature";
+
+  const type =
+    url.searchParams.get("type") || "video";
+
+  const page = Math.max(
+    1,
+    Number(url.searchParams.get("page") || 1)
+  );
+
+  const perPage = Math.min(
+    50,
+    Math.max(
+      3,
+      Number(url.searchParams.get("per_page") || 20)
+    )
+  );
+
+  const endpoint =
+    type === "video"
+      ? "https://pixabay.com/api/videos/"
+      : "https://pixabay.com/api/";
+
+  const apiURL = new URL(endpoint);
+
+  apiURL.searchParams.set(
+    "key",
+    PIXABAY_API_KEY
+  );
+
+  apiURL.searchParams.set(
+    "q",
+    query
+  );
+
+  apiURL.searchParams.set(
+    "page",
+    page
+  );
+
+  apiURL.searchParams.set(
+    "per_page",
+    perPage
+  );
+
+  apiURL.searchParams.set(
+    "safesearch",
+    "true"
+  );
+
+  if (type !== "video") {
+
+    apiURL.searchParams.set(
+      "image_type",
+      "photo"
+    );
+
+  }
+
+  const response = await fetch(apiURL);
+
+  const result = await response.json();
+
+  if (!response.ok) {
+
+    throw new Error(
+      result.error || "Pixabay search failed"
+    );
+
+  }
+
+  const hits = result.hits || [];
+
+  const items = hits.map(item => {
+
+    if (type === "video") {
+
+      const videos = item.videos || {};
+
+      const selected =
+        videos.medium ||
+        videos.small ||
+        videos.large ||
+        videos.tiny ||
+        {};
+
+      return {
+
+        id: item.id,
+
+        type: "video",
+
+        tags: item.tags,
+
+        duration: item.duration,
+
+        previewUrl:
+          selected.thumbnail || "",
+
+        mediaUrl:
+          selected.url || "",
+
+        width: selected.width || 0,
+
+        height: selected.height || 0,
+
+        pageURL: item.pageURL,
+
+        user: item.user
+
+      };
+
+    }
+
+    return {
+
+      id: item.id,
+
+      type: "image",
+
+      tags: item.tags,
+
+      previewUrl:
+        item.webformatURL || item.previewURL,
+
+      mediaUrl:
+        item.largeImageURL || item.webformatURL,
+
+      width: item.imageWidth,
+
+      height: item.imageHeight,
+
+      pageURL: item.pageURL,
+
+      user: item.user
+
+    };
+
+  });
+
+  return {
+
+    total: result.total || 0,
+
+    totalHits: result.totalHits || 0,
+
+    page,
+
+    results: items
+
+  };
+
+}
+
+
+// =====================================
+// MAIN SERVER
+// =====================================
+
+const server = http.createServer(
+  async (req, res) => {
+
+    if (!applyCORS(req, res)) {
+
+      sendJSON(res, 403, {
+
+        success: false,
+
+        error: "CORS origin not allowed."
+
+      });
+
+      return;
+
+    }
+
+    if (req.method === "OPTIONS") {
+
+      res.writeHead(204);
+
+      res.end();
+
+      return;
+
+    }
+
+    const url = new URL(
+      req.url,
+      `http://${req.headers.host || "localhost"}`
+    );
+
+    const path = url.pathname;
+
+    try {
+
+      // SERVER HEALTH
+
+      if (
+        req.method === "GET" &&
+        (
+          path === "/health" ||
+          path === "/api/health"
+        )
+      ) {
+
+        sendJSON(res, 200, {
+
+          success: true,
+
+          status: "online",
+
+          service:
+            "SHORTSMAKER AI PRO GLOBAL",
+
+          version: "4.0",
+
+          timestamp:
+            new Date().toISOString()
+
+        });
+
+        return;
+
+      }
+
+
+      // HOME
+
+      if (
+        req.method === "GET" &&
+        path === "/"
+      ) {
+
+        sendJSON(res, 200, {
+
+          success: true,
+
+          message:
+            "SHORTSMAKER AI PRO GLOBAL SERVER",
+
+          version: "4.0",
+
+          health: "/health"
+
+        });
+
+        return;
+
+      }
+
+
+      // AI VIDEO GENERATION
+
+      if (
+        req.method === "POST" &&
+        path === "/api/generate"
+      ) {
+
+        const body = await readJSON(req);
+
+        const result =
+          await generateVideo(body);
+
+        sendJSON(res, 200, {
+
+          success: true,
+
+          ok: true,
+
+          data: result,
+
+          ...result
+
+        });
+
+        return;
+
+      }
+
+
+      // AI BLOG GENERATION
+
+      if (
+        req.method === "POST" &&
+        path === "/api/blog"
+      ) {
+
+        const body = await readJSON(req);
+
+        const result =
+          await generateBlog(body);
+
+        sendJSON(res, 200, {
+
+          success: true,
+
+          ok: true,
+
+          data: result,
+
+          ...result
+
+        });
+
+        return;
+
+      }
+
+
+      // PIXABAY SEARCH
+
+      if (
+        req.method === "GET" &&
+        (
+          path === "/api/pixabay" ||
+          path === "/api/media/search" ||
+          path === "/api/search-media"
+        )
+      ) {
+
+        const result =
+          await searchPixabay(url);
+
+        sendJSON(res, 200, {
+
+          success: true,
+
+          data: result,
+
+          ...result
+
+        });
+
+        return;
+
+      }
+
+
+      // UNKNOWN ROUTE
+
+      sendJSON(res, 404, {
+
+        success: false,
+
+        error: "API endpoint not found.",
+
+        path
+
+      });
+
+    } catch (error) {
+
+      console.error(
+        "[SERVER ERROR]",
+        error.message
+      );
+
+      sendJSON(
+        res,
+        error.statusCode || 500,
+        {
+
+          success: false,
+
+          error: error.message
+
+        }
+      );
+
+    }
+
+  }
+);
+
+
+// =====================================
+// START
+// =====================================
+
+server.listen(PORT, "0.0.0.0", () => {
+
+  console.log(
+    "=================================="
+  );
+
+  console.log(
+    "SHORTSMAKER AI PRO GLOBAL"
+  );
+
+  console.log(
+    "SERVER VERSION 4.0"
+  );
+
+  console.log(
+    `PORT: ${PORT}`
+  );
+
+  console.log(
+    "SERVER STATUS: ONLINE"
+  );
+
+  console.log(
+    "=================================="
+
+  );
+
+});
