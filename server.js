@@ -9,11 +9,11 @@ const { URL } = require("node:url");
 
 const PORT = Number(process.env.PORT || 3000);
 
-const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const PIXABAY_API_KEY = process.env.PIXABAY_API_KEY;
 
-const OPENAI_MODEL =
-  process.env.OPENAI_MODEL || "gpt-4o-mini";
+const GEMINI_MODEL =
+  process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
 const MAX_BODY_SIZE = 2 * 1024 * 1024;
 
@@ -161,97 +161,92 @@ function readJSON(req) {
 
 
 // =====================================
-// OPENAI AI ENGINE
+// GEMINI AI ENGINE
 // =====================================
 
 async function openAIJson(systemPrompt, userData) {
 
-  if (!OPENAI_API_KEY) {
-
+  if (!GEMINI_API_KEY) {
     const error = new Error(
-      "OPENAI_API_KEY is missing in Railway Variables."
+      "GEMINI_API_KEY is missing in Railway Variables."
     );
-
     error.statusCode = 503;
-
     throw error;
-
   }
 
   const response = await fetch(
-    "https://api.openai.com/v1/chat/completions",
+    "https://generativelanguage.googleapis.com/v1beta/interactions",
     {
-
       method: "POST",
 
       headers: {
-
-        "Authorization":
-          `Bearer ${OPENAI_API_KEY}`,
-
-        "Content-Type":
-          "application/json"
-
+        "Content-Type": "application/json",
+        "x-goog-api-key": GEMINI_API_KEY
       },
 
       body: JSON.stringify({
 
-        model: OPENAI_MODEL,
+        model: GEMINI_MODEL,
 
-        temperature: 0.7,
+        input:
+          systemPrompt +
+          "\n\nUSER DATA:\n" +
+          JSON.stringify(userData),
 
         response_format: {
-          type: "json_object"
-        },
-
-        messages: [
-
-          {
-            role: "system",
-            content: systemPrompt
-          },
-
-          {
-            role: "user",
-            content: JSON.stringify(userData)
-          }
-
-        ]
+          type: "text",
+          mime_type: "application/json"
+        }
 
       })
-
     }
   );
 
   const result = await response.json();
 
   if (!response.ok) {
-
     const error = new Error(
       result.error?.message ||
-      "OpenAI API request failed"
+      "Gemini API request failed."
     );
 
     error.statusCode = response.status;
-
     throw error;
-
   }
 
-  const content =
-    result.choices?.[0]?.message?.content;
+  const content = (result.steps || [])
+    .filter(step => step.type === "model_output")
+    .flatMap(step => step.content || [])
+    .filter(part => part.type === "text")
+    .map(part => part.text || "")
+    .join("")
+    .trim();
 
   if (!content) {
+    throw new Error(
+      "Gemini returned an empty response."
+    );
+  }
+
+  try {
+
+    const cleaned = content
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/, "")
+      .trim();
+
+    return JSON.parse(cleaned);
+
+  } catch (error) {
 
     throw new Error(
-      "AI returned an empty response."
+      "Gemini returned invalid JSON."
     );
 
   }
-
-  return JSON.parse(content);
-
 }
+
+
 
 
 // =====================================
