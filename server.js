@@ -247,10 +247,9 @@ async function openAIJson(systemPrompt, userData) {
 }
 
 
-
-
 // =====================================
 // AI SHORT VIDEO GENERATOR
+// SHORTSMAKER AI PRO GLOBAL 4.0
 // =====================================
 
 async function generateVideo(body) {
@@ -263,22 +262,24 @@ async function generateVideo(body) {
   ).trim();
 
   if (!topic) {
-
     const error = new Error(
       "Please enter a video topic."
     );
 
     error.statusCode = 400;
-
     throw error;
-
   }
 
-  const language =
-    body.language || "ko";
+  const language = body.language || "ko";
 
-  const duration =
-    Number(body.duration || 60);
+  // 프런트엔드 length와 서버 duration 모두 지원
+  const rawDuration = Number(
+    body.duration ?? body.length ?? 60
+  );
+
+  const duration = Number.isFinite(rawDuration)
+    ? Math.min(180, Math.max(5, rawDuration))
+    : 60;
 
   const platform =
     body.platform || "YouTube Shorts";
@@ -297,15 +298,17 @@ Requirements:
 1. Create engaging opening hooks.
 2. Create original narration.
 3. Divide the video into scenes.
-4. Create subtitles for each scene.
+4. Create subtitles for every scene.
 5. Provide visual descriptions.
 6. Provide footage search keywords.
 7. Create hashtags.
 8. Optimize for short-form platforms.
 9. Never copy existing copyrighted videos.
 10. Respond in the requested language.
+11. Match the requested video duration.
+12. Create a strong ending.
 
-Return valid JSON with:
+Return valid JSON:
 
 {
   "title": "",
@@ -330,7 +333,7 @@ Return valid JSON with:
 
 `;
 
-  return await openAIJson(
+  const generated = await openAIJson(
     systemPrompt,
     {
       topic,
@@ -341,7 +344,73 @@ Return valid JSON with:
     }
   );
 
+  // Gemini 장면 데이터 확인
+  const sceneDetails = Array.isArray(generated.scenes)
+    ? generated.scenes
+    : [];
+
+  if (!sceneDetails.length) {
+    throw new Error(
+      "AI returned no video scenes."
+    );
+  }
+
+  // 프런트엔드가 사용하는 문자열 형식으로 변환
+  const scenes = sceneDetails.map(
+    (scene, index) => {
+
+      if (typeof scene === "string") {
+        return scene;
+      }
+
+      if (!scene || typeof scene !== "object") {
+        return `장면 ${index + 1}`;
+      }
+
+      return [
+
+        scene.subtitle
+          ? "자막: " + scene.subtitle
+          : "",
+
+        scene.narration
+          ? "내레이션: " + scene.narration
+          : "",
+
+        scene.visual
+          ? "화면: " + scene.visual
+          : ""
+
+      ].filter(Boolean).join("\n")
+        || `장면 ${index + 1}`;
+
+    }
+  );
+
+  // 기존 상세 정보도 보존
+  return {
+
+    ...generated,
+
+    scenes,
+
+    sceneDetails,
+
+    duration,
+
+    language,
+
+    platform
+
+  };
+
 }
+
+
+    
+
+
+
 
 
 // =====================================
