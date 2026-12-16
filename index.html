@@ -1454,75 +1454,425 @@ function showAffiliates(){
 
 }
 
+// ==========================================
+// GLOBAL TREND SEARCH ENGINE
+// SHORTSMAKER AI PRO GLOBAL
+// ==========================================
 
-// TREND SEARCH
 async function searchTrends(){
 
  const topic=document.getElementById("trendTopic").value.trim();
 
- if(!topic){
-  alert("검색 주제를 입력하세요.");
-  return;
- }
+ const minViews=Number(
+  document.getElementById("viewFilter").value
+ );
 
- const endpoint=localStorage.getItem("apiEndpoint");
+ const platform=document.getElementById("trendPlatform").value;
+
+ const endpoint=(localStorage.getItem("apiEndpoint")||"")
+ .trim()
+ .replace(/\/+$/,"");
 
  const box=document.getElementById("trendResult");
 
- box.textContent="검색 요청 중...";
+ // 검색 주제 확인
 
- if(endpoint){
+ if(!topic){
 
-  try{
+  alert("검색 주제를 입력하세요.");
 
-   const response=await fetch(endpoint.replace(/\/$/,"")+"/api/trends",{
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({
-     topic,
-     minViews:Number(document.getElementById("viewFilter").value),
-     platform:document.getElementById("trendPlatform").value
-    })
-   });
-
-   if(!response.ok) throw new Error("검색 오류");
-
-   const data=await response.json();
-
-   
-   box.textContent=JSON.stringify(data,null,2);
-
-   return;
-
-  }
-
-  
-  catch(error){
-
-   console.error("GLOBAL TREND ERROR:", error);
-
-   box.textContent =
-      "GLOBAL TREND 검색 오류 발생\n\n" +
-      "오류 내용: " +
-      (error.message || String(error)) +
-      "\n\n" +
-      "다음 사항을 확인하세요:\n" +
-      "1. Railway 서버 연결\n" +
-      "2. YouTube API 키 등록\n" +
-      "3. YouTube Data API v3 활성화\n" +
-      "4. API 사용량 제한";
-
-   return;
-}
-  }
+  return;
 
  }
 
- box.textContent=
- "실시간 글로벌 데이터 API가 아직 연결되지 않았습니다. "+
- "서버 연결 후 조회수 10만 이상 콘텐츠의 검색 및 분석을 수행합니다.";
+ // 서버 주소 확인
+
+ if(!endpoint){
+
+  box.textContent=
+  "Railway 서버 주소가 설정되지 않았습니다.\n\n"+
+  "API SETTINGS에서 서버 주소를 먼저 입력하세요.";
+
+  return;
+
+ }
+
+ // 검색 시작
+
+ box.innerHTML="";
+
+ const loading=document.createElement("p");
+
+ loading.textContent=
+ "🌍 GLOBAL TREND 검색 중...\n"+
+ "인기 콘텐츠 데이터를 분석하고 있습니다.";
+
+ box.appendChild(loading);
+
+ try{
+
+  // 서버 API 요청
+
+  const controller=new AbortController();
+
+  const timeout=setTimeout(
+   ()=>controller.abort(),
+   30000
+  );
+
+  let response;
+
+  try{
+
+   response=await fetch(endpoint+"/api/trends",{
+
+    method:"POST",
+
+    headers:{
+     "Content-Type":"application/json"
+    },
+
+    body:JSON.stringify({
+
+     topic:topic,
+
+     minViews:minViews,
+
+     platform:platform
+
+    }),
+
+    signal:controller.signal
+
+   });
+
+  }finally{
+
+   clearTimeout(timeout);
+
+  }
+
+  // HTTP 오류 확인
+
+  if(!response.ok){
+
+   let message="검색 API 오류";
+
+   try{
+
+    const errorData=await response.json();
+
+    message=
+     errorData.error||
+     errorData.message||
+     message;
+
+   }catch(error){}
+
+   throw new Error(message);
+
+  }
+
+  // JSON 데이터 확인
+
+  const data=await response.json();
+
+  if(data.success===false){
+
+   throw new Error(
+    data.error||
+    data.message||
+    "트렌드 검색 실패"
+   );
+
+  }
+
+  // 결과 배열 확인
+
+  const results=
+   data.videos||
+   data.results||
+   data.items||
+   data.data?.videos||
+   data.data?.results||
+   data.data?.items||
+   [];
+
+  box.innerHTML="";
+
+  // 검색 결과 제목
+
+  const heading=document.createElement("h3");
+
+  heading.textContent=
+   "🔥 GLOBAL TREND ANALYSIS";
+
+  box.appendChild(heading);
+
+  const info=document.createElement("p");
+
+  info.textContent=
+   "검색 주제: "+topic+
+   " | 조회수 기준: "+
+   minViews.toLocaleString("en-US")+
+   "+ | 플랫폼: "+platform;
+
+  box.appendChild(info);
+
+  // 결과가 없는 경우
+
+  if(!Array.isArray(results)||results.length===0){
+
+   const message=document.createElement("p");
+
+   message.textContent=
+    "검색 데이터가 없거나 서버 응답에 영상 목록이 없습니다.\n"+
+    "Railway의 /api/trends 응답을 확인하세요.";
+
+   box.appendChild(message);
+
+   const raw=document.createElement("pre");
+
+   raw.style.whiteSpace="pre-wrap";
+
+   raw.textContent=JSON.stringify(data,null,2);
+
+   box.appendChild(raw);
+
+   return;
+
+  }
+
+  // 영상별 데이터 출력
+
+  results.forEach((item,index)=>{
+
+   const snippet=item.snippet||item;
+
+   const statistics=item.statistics||{};
+
+   const videoId=
+    typeof item.id==="object"
+     ?item.id.videoId
+     :item.videoId||item.id;
+
+   const title=
+    snippet.title||
+    item.title||
+    "제목 없음";
+
+   const channel=
+    snippet.channelTitle||
+    item.channel||
+    item.channelTitle||
+    "채널 정보 없음";
+
+   const views=Number(
+    statistics.viewCount||
+    item.views||
+    item.viewCount||
+    0
+   );
+
+   const likes=Number(
+    statistics.likeCount||
+    item.likes||
+    item.likeCount||
+    0
+   );
+
+   const comments=Number(
+    statistics.commentCount||
+    item.comments||
+    item.commentCount||
+    0
+   );
+
+   const published=
+    snippet.publishedAt||
+    item.publishedAt||
+    "";
+
+   const description=
+    snippet.description||
+    item.description||
+    "";
+
+   // 영상 카드
+
+   const card=document.createElement("div");
+
+   card.className="scene";
+
+   // 순위
+
+   const rank=document.createElement("h3");
+
+   rank.textContent="🏆 TOP "+(index+1);
+
+   card.appendChild(rank);
+
+   // 제목
+
+   const titleElement=document.createElement("b");
+
+   titleElement.textContent=title;
+
+   card.appendChild(titleElement);
+
+   // 채널
+
+   const channelElement=document.createElement("p");
+
+   channelElement.textContent="채널: "+channel;
+
+   card.appendChild(channelElement);
+
+   // 조회수
+
+   const viewElement=document.createElement("p");
+
+   viewElement.textContent=
+    "👁 조회수: "+views.toLocaleString("en-US");
+
+   card.appendChild(viewElement);
+
+   // 좋아요
+
+   const likeElement=document.createElement("p");
+
+   likeElement.textContent=
+    "👍 좋아요: "+likes.toLocaleString("en-US");
+
+   card.appendChild(likeElement);
+
+   // 댓글
+
+   const commentElement=document.createElement("p");
+
+   commentElement.textContent=
+    "💬 댓글: "+comments.toLocaleString("en-US");
+
+   card.appendChild(commentElement);
+
+   // 게시일
+
+   if(published){
+
+    const date=document.createElement("p");
+
+    date.textContent=
+     "📅 게시일: "+
+     new Date(published).toLocaleDateString();
+
+    card.appendChild(date);
+
+   }
+
+   // 설명
+
+   if(description){
+
+    const desc=document.createElement("p");
+
+    desc.className="small";
+
+    desc.textContent=description.slice(0,250);
+
+    card.appendChild(desc);
+
+   }
+
+   // YouTube 영상 링크
+
+   let videoURL="";
+
+   if(videoId&&typeof videoId==="string"){
+
+    videoURL=
+     "https://www.youtube.com/watch?v="+
+     encodeURIComponent(videoId);
+
+   }else if(item.url){
+
+    try{
+
+     const parsedURL=new URL(item.url);
+
+     if(parsedURL.protocol==="https:"){
+
+      videoURL=parsedURL.href;
+
+     }
+
+    }catch(error){}
+
+   }
+
+   if(videoURL){
+
+    const link=document.createElement("a");
+
+    link.href=videoURL;
+
+    link.target="_blank";
+
+    link.rel="noopener noreferrer";
+
+    link.textContent="▶ 원본 영상 보기";
+
+    card.appendChild(link);
+
+   }
+
+   // 결과 카드 추가
+
+   box.appendChild(card);
+
+  });
+
+  // 완료 메시지
+
+  const complete=document.createElement("p");
+
+  complete.className="status";
+
+  complete.textContent=
+   "✅ 글로벌 트렌드 검색 완료 | "+
+   results.length+"개 콘텐츠 분석";
+
+  box.appendChild(complete);
+
+  console.log(
+   "GLOBAL TREND SEARCH SUCCESS",
+   data
+  );
+
+ }catch(error){
+
+  console.error("GLOBAL TREND ERROR:",error);
+
+  box.textContent=
+   "❌ GLOBAL TREND 검색 오류\n\n"+
+   "오류 내용: "+
+   (error.name==="AbortError"
+    ?"서버 응답 시간 초과"
+    :error.message)+
+   "\n\n"+
+   "확인 사항:\n"+
+   "1. Railway 서버 실행 상태\n"+
+   "2. YouTube Data API v3 활성화\n"+
+   "3. YOUTUBE_API_KEY 환경변수 등록\n"+
+   "4. Railway /api/trends 구현 상태\n"+
+   "5. API 사용량 제한";
+
+ }
 
 }
+
+// ==========================================
+// END GLOBAL TREND SEARCH ENGINE
+// ==========================================
 
 
 // PROJECT MANAGEMENT
