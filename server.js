@@ -856,7 +856,242 @@ async function searchPixabay(url) {
 
 }
 
+// ==========================================
+// YOUTUBE GLOBAL TREND SEARCH ENGINE
+// SHORTSMAKER AI PRO GLOBAL
+// ==========================================
 
+async function searchYouTubeTrends(body) {
+
+  const topic = String(body.topic || "").trim();
+
+  const minViews = Math.max(
+    0,
+    Number(body.minViews) || 100000
+  );
+
+  const platform = String(
+    body.platform || "YouTube"
+  );
+
+  // 검색 주제 확인
+
+  if (!topic) {
+
+    const error = new Error(
+      "검색 주제를 입력하세요."
+    );
+
+    error.statusCode = 400;
+
+    throw error;
+
+  }
+
+  // API 키 확인
+
+  if (!YOUTUBE_API_KEY) {
+
+    const error = new Error(
+      "YOUTUBE_API_KEY가 Railway에 등록되지 않았습니다."
+    );
+
+    error.statusCode = 503;
+
+    throw error;
+
+  }
+
+  // 현재 YouTube 검색만 지원
+
+  if (platform !== "YouTube") {
+
+    const error = new Error(
+      "현재 연결된 검색 플랫폼은 YouTube입니다. YouTube를 선택하세요."
+    );
+
+    error.statusCode = 400;
+
+    throw error;
+
+  }
+
+  // =====================================
+  // 1. YOUTUBE VIDEO SEARCH
+  // =====================================
+
+  const searchURL = new URL(
+    "https://www.googleapis.com/youtube/v3/search"
+  );
+
+  const searchParams = {
+
+    part: "snippet",
+
+    q: topic,
+
+    type: "video",
+
+    order: "viewCount",
+
+    maxResults: "50",
+
+    safeSearch: "moderate",
+
+    key: YOUTUBE_API_KEY
+
+  };
+
+  Object.entries(searchParams).forEach(
+    ([key, value]) => {
+
+      searchURL.searchParams.set(key, value);
+
+    }
+  );
+
+  const searchResponse = await fetch(searchURL);
+
+  const searchData = await searchResponse.json();
+
+  if (!searchResponse.ok) {
+
+    const error = new Error(
+      searchData.error?.message ||
+      "YouTube 검색 요청 실패"
+    );
+
+    error.statusCode = 502;
+
+    throw error;
+
+  }
+
+  // 영상 ID 수집
+
+  const videoIds = (searchData.items || [])
+    .map(item => item.id?.videoId)
+    .filter(Boolean);
+
+  if (!videoIds.length) {
+
+    return {
+
+      success: true,
+
+      topic,
+
+      platform: "YouTube",
+
+      minViews,
+
+      totalResults: 0,
+
+      videos: []
+
+    };
+
+  }
+
+  // =====================================
+  // 2. VIDEO STATISTICS SEARCH
+  // =====================================
+
+  const videoURL = new URL(
+    "https://www.googleapis.com/youtube/v3/videos"
+  );
+
+  const videoParams = {
+
+    part: "snippet,statistics,contentDetails",
+
+    id: videoIds.join(","),
+
+    key: YOUTUBE_API_KEY
+
+  };
+
+  Object.entries(videoParams).forEach(
+    ([key, value]) => {
+
+      videoURL.searchParams.set(key, value);
+
+    }
+  );
+
+  const videoResponse = await fetch(videoURL);
+
+  const videoData = await videoResponse.json();
+
+  if (!videoResponse.ok) {
+
+    const error = new Error(
+      videoData.error?.message ||
+      "YouTube 통계 데이터 요청 실패"
+    );
+
+    error.statusCode = 502;
+
+    throw error;
+
+  }
+
+  // =====================================
+  // 3. VIEW COUNT FILTER
+  // =====================================
+
+  const videos = (videoData.items || [])
+
+    .filter(video => {
+
+      const views = Number(
+        video.statistics?.viewCount || 0
+      );
+
+      return views >= minViews;
+
+    })
+
+    .sort((a, b) => {
+
+      return Number(
+        b.statistics?.viewCount || 0
+      ) - Number(
+        a.statistics?.viewCount || 0
+      );
+
+    });
+
+  // =====================================
+  // 4. FINAL RESULTS
+  // =====================================
+
+  return {
+
+    success: true,
+
+    topic,
+
+    platform: "YouTube",
+
+    minViews,
+
+    searchedCount: videoIds.length,
+
+    totalResults: videos.length,
+
+    videos,
+
+    message:
+      "YouTube 글로벌 인기 영상 검색 완료"
+
+  };
+
+}
+
+// ==========================================
+// END YOUTUBE TREND SEARCH ENGINE
+// ==========================================
 // =====================================
 // MAIN SERVER
 // =====================================
