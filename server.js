@@ -11,6 +11,7 @@ const PORT = Number(process.env.PORT || 3000);
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const PIXABAY_API_KEY = process.env.PIXABAY_API_KEY;
+const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
 
 const GEMINI_MODEL =
   process.env.GEMINI_MODEL || "gemini-3.8-flash";
@@ -407,12 +408,6 @@ Return valid JSON:
 }
 
 
-    
-
-
-
-
-
 // =====================================
 // AI BLOG GENERATOR
 // =====================================
@@ -471,6 +466,222 @@ Write in the requested language.
 
 }
 
+// =====================================
+// GLOBAL YOUTUBE TREND SEARCH
+// SHORTSMAKER AI PRO GLOBAL 4.0
+// =====================================
+
+async function searchTrends(body) {
+
+  const topic = String(body.topic || "").trim();
+
+  if (!topic) {
+    const error = new Error("검색 주제를 입력하세요.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const platform = String(
+    body.platform || "YouTube"
+  ).toLowerCase();
+
+  if (
+    platform !== "youtube" &&
+    platform !== "global all platforms"
+  ) {
+    const error = new Error(
+      "현재 YouTube 검색만 지원합니다. 다른 플랫폼은 별도 API 연결이 필요합니다."
+    );
+
+    error.statusCode = 501;
+    throw error;
+  }
+
+  if (!YOUTUBE_API_KEY) {
+    const error = new Error(
+      "YOUTUBE_API_KEY가 Railway Variables에 없습니다."
+    );
+
+    error.statusCode = 503;
+    throw error;
+  }
+
+  const minViews = Math.max(
+    0,
+    Number(body.minViews || 100000)
+  );
+
+  const maxResults = Math.min(
+    50,
+    Math.max(1, Number(body.maxResults || 20))
+  );
+
+  // YouTube 영상 검색
+
+  const searchURL = new URL(
+    "https://www.googleapis.com/youtube/v3/search"
+  );
+
+  searchURL.searchParams.set(
+    "key",
+    YOUTUBE_API_KEY
+  );
+
+  searchURL.searchParams.set(
+    "part",
+    "snippet"
+  );
+
+  searchURL.searchParams.set(
+    "type",
+    "video"
+  );
+
+  searchURL.searchParams.set(
+    "order",
+    "viewCount"
+  );
+
+  searchURL.searchParams.set(
+    "q",
+    topic
+  );
+
+  searchURL.searchParams.set(
+    "maxResults",
+    String(maxResults)
+  );
+
+  searchURL.searchParams.set(
+    "safeSearch",
+    "moderate"
+  );
+
+  const searchResponse = await fetch(searchURL);
+
+  const searchData = await searchResponse.json();
+
+  if (!searchResponse.ok) {
+    const error = new Error(
+      searchData.error?.message ||
+      "YouTube 검색 실패"
+    );
+
+    error.statusCode = 502;
+    throw error;
+  }
+
+  const ids = (searchData.items || [])
+    .map(item => item.id?.videoId)
+    .filter(Boolean);
+
+  if (!ids.length) {
+    return {
+      topic,
+      minViews,
+      total: 0,
+      results: []
+    };
+  }
+
+  // 조회수 및 통계 검색
+
+  const detailsURL = new URL(
+    "https://www.googleapis.com/youtube/v3/videos"
+  );
+
+  detailsURL.searchParams.set(
+    "key",
+    YOUTUBE_API_KEY
+  );
+
+  detailsURL.searchParams.set(
+    "part",
+    "snippet,statistics,contentDetails"
+  );
+
+  detailsURL.searchParams.set(
+    "id",
+    ids.join(",")
+  );
+
+  const detailsResponse = await fetch(detailsURL);
+
+  const detailsData = await detailsResponse.json();
+
+  if (!detailsResponse.ok) {
+    const error = new Error(
+      detailsData.error?.message ||
+      "YouTube 통계 검색 실패"
+    );
+
+    error.statusCode = 502;
+    throw error;
+  }
+
+  // 조회수 필터링
+
+  const results = (detailsData.items || [])
+    .map(video => ({
+
+      videoId: video.id,
+
+      title: video.snippet?.title || "",
+
+      description:
+        video.snippet?.description || "",
+
+      channel:
+        video.snippet?.channelTitle || "",
+
+      publishedAt:
+        video.snippet?.publishedAt || "",
+
+      views: Number(
+        video.statistics?.viewCount || 0
+      ),
+
+      likes: Number(
+        video.statistics?.likeCount || 0
+      ),
+
+      comments: Number(
+        video.statistics?.commentCount || 0
+      ),
+
+      duration:
+        video.contentDetails?.duration || "",
+
+      thumbnail:
+        video.snippet?.thumbnails?.high?.url || "",
+
+      url:
+        "https://www.youtube.com/watch?v=" +
+        video.id
+
+    }))
+
+    .filter(video => video.views >= minViews)
+
+    .sort((a, b) => b.views - a.views);
+
+  return {
+
+    success: true,
+
+    platform: "YouTube",
+
+    topic,
+
+    minViews,
+
+    total: results.length,
+
+    results
+
+  };
+
+}
 
 // =====================================
 // PIXABAY MEDIA SEARCH
@@ -799,7 +1010,27 @@ const server = http.createServer(
 
       }
 
+// =====================================
+// GLOBAL TREND API
+// =====================================
 
+if (
+  req.method === "POST" &&
+  path === "/api/trends"
+) {
+
+  const body = await readJSON(req);
+
+  const result = await searchTrends(body);
+
+  sendJSON(res, 200, {
+    success: true,
+    data: result
+  });
+
+  return;
+
+}
       // PIXABAY SEARCH
 
       if (
