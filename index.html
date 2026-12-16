@@ -1089,39 +1089,6 @@ async function renderVideo(){
 }
 
 
-// BLOG WRITER
-
-async function generateBlog(){
-
- const topic=document.getElementById("blogTopic").value.trim();
-
- if(!topic){
-  alert("블로그 주제를 입력하세요.");
-  return;
- }
-
- const title=topic+" | 알아두면 좋은 핵심 정보";
-
- document.getElementById("blogTitle").value=title;
-
- const endpoint=localStorage.getItem("apiEndpoint");
-
- if(endpoint){
-
-  try{
-
-   const response=await fetch(endpoint.replace(/\/$/,"")+"/api/blog",{
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({
-     topic,
-     language:document.getElementById("blogLanguage").value
-    })
-   });
-
-   if(!response.ok) throw new Error("API 오류");
-
-   const data=await response.json();
 
    if(!data.content) throw new Error("콘텐츠 없음");
 
