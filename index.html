@@ -958,7 +958,7 @@ async function generate(){
    setStatus("서버 연결 실패. 기본 대본을 생성합니다.");
   }
 
- }
+ 
 
  scenes=makeScript(topic,style);
 
@@ -1456,7 +1456,6 @@ function showAffiliates(){
 
 
 // TREND SEARCH
-
 async function searchTrends(){
 
  const topic=document.getElementById("trendTopic").value.trim();
@@ -1496,6 +1495,7 @@ async function searchTrends(){
    return;
 
   }
+
   
   catch(error){
 
