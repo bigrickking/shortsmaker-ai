@@ -1088,7 +1088,183 @@ async function renderVideo(){
 
 }
 
+// ==========================================
+// GEMINI AI BLOG GENERATOR
+// SHORTSMAKER AI PRO GLOBAL 4.0
+// ==========================================
 
+async function generateBlog(){
+
+ const topic=document.getElementById("blogTopic").value.trim();
+
+ const output=document.getElementById("blogContent");
+
+ const titleInput=document.getElementById("blogTitle");
+
+ const endpoint=(localStorage.getItem("apiEndpoint")||"")
+ .trim()
+ .replace(/\/+$/,"");
+
+ // 주제 확인
+
+ if(!topic){
+
+  alert("블로그 주제를 입력하세요.");
+
+  return;
+
+ }
+
+ // 서버 주소 확인
+
+ if(!endpoint){
+
+  output.value="Railway 서버 주소를 먼저 설정하세요.";
+
+  alert("API SETTINGS에서 서버 주소를 설정하세요.");
+
+  return;
+
+ }
+
+ // 생성 시작
+
+ output.value="Gemini AI가 블로그를 작성하고 있습니다...";
+
+ try{
+
+  // Gemini 서버 요청
+
+  const response=await fetch(endpoint+"/api/blog",{
+
+   method:"POST",
+
+   headers:{
+    "Content-Type":"application/json"
+   },
+
+   body:JSON.stringify({
+
+    topic:topic,
+
+    language:document.getElementById("blogLanguage").value
+
+   })
+
+  });
+
+  // 서버 응답 확인
+
+  let data;
+
+  try{
+
+   data=await response.json();
+
+  }catch(error){
+
+   throw new Error("서버 응답을 읽을 수 없습니다.");
+
+  }
+
+  if(!response.ok){
+
+   throw new Error(
+    data.error||
+    data.message||
+    "Gemini API 서버 요청 실패"
+   );
+
+  }
+
+  if(data.success===false){
+
+   throw new Error(
+    data.error||
+    data.message||
+    "Gemini AI 생성 실패"
+   );
+
+  }
+
+  // 응답 데이터 분석
+
+  const result=data.data||data.result||data;
+
+  const content=
+   result.content||
+   result.text||
+   result.blog||
+   data.content||
+   data.text;
+
+  if(typeof content!=="string"||!content.trim()){
+
+   throw new Error("Gemini AI 콘텐츠가 반환되지 않았습니다.");
+
+  }
+
+  // 제목 출력
+
+  const title=result.title||topic;
+
+  titleInput.value=title;
+
+  // 블로그 본문 출력
+
+  let blogText=title+"\n\n";
+
+  if(result.subtitle){
+
+   blogText+=result.subtitle+"\n\n";
+
+  }
+
+  blogText+=content;
+
+  // 요약 추가
+
+  if(result.summary){
+
+   blogText+="\n\n[핵심 요약]\n"+result.summary;
+
+  }
+
+  // 해시태그 추가
+
+  if(Array.isArray(result.tags)){
+
+   blogText+="\n\n[해시태그]\n"+result.tags.join(" ");
+
+  }
+
+  output.value=blogText;
+
+  console.log("Gemini AI Blog Generation Success");
+
+  alert("Gemini AI 블로그 생성이 완료되었습니다.");
+
+ }catch(error){
+
+  console.error("Gemini Blog Error:",error);
+
+  output.value=
+   "GEMINI AI BLOG GENERATION FAILED\n\n"+
+   "오류 내용: "+error.message+
+   "\n\n"+
+   "확인 사항:\n"+
+   "1. Railway 서버 상태\n"+
+   "2. GEMINI_API_KEY 환경변수\n"+
+   "3. /api/blog API 연결\n"+
+   "4. Gemini API 응답 상태";
+
+ }
+
+}
+
+// ==========================================
+// END GEMINI AI BLOG GENERATOR
+// ==========================================
 
    if(!data.content) throw new Error("콘텐츠 없음");
 
