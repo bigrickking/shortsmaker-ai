@@ -1490,13 +1490,30 @@ async function searchTrends(){
 
    const data=await response.json();
 
+   
    box.textContent=JSON.stringify(data,null,2);
 
    return;
 
-  }catch(e){
-   box.textContent="실시간 검색 서버 연결에 실패했습니다.";
+  }
+  
+  catch(error){
+
+   console.error("GLOBAL TREND ERROR:", error);
+
+   box.textContent =
+      "GLOBAL TREND 검색 오류 발생\n\n" +
+      "오류 내용: " +
+      (error.message || String(error)) +
+      "\n\n" +
+      "다음 사항을 확인하세요:\n" +
+      "1. Railway 서버 연결\n" +
+      "2. YouTube API 키 등록\n" +
+      "3. YouTube Data API v3 활성화\n" +
+      "4. API 사용량 제한";
+
    return;
+}
   }
 
  }
