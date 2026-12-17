@@ -1,24 +1,36 @@
 /**
  * SHORTSMAKER AI PRO GLOBAL
- * Backend Server 4.0
+ * BACKEND SERVER 4.1
  * Node.js / Railway
  */
+
+"use strict";
 
 const http = require("node:http");
 const { URL } = require("node:url");
 
+// =====================================
+// CONFIGURATION
+// =====================================
+
 const PORT = Number(process.env.PORT || 3000);
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-const PIXABAY_API_KEY = process.env.PIXABAY_API_KEY;
 const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
+const PIXABAY_API_KEY = process.env.PIXABAY_API_KEY;
 
 const GEMINI_MODEL =
   process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
+const GEMINI_TIMEOUT = 60000;
+
 const MAX_BODY_SIZE = 2 * 1024 * 1024;
 
-// 허용할 프런트엔드 주소
+const RATE_LIMIT_WINDOW = 60000;
+const RATE_LIMIT_MAX = 20;
+
+const rateLimitStore = new Map();
+
 const ALLOWED_ORIGINS = new Set(
   (
     process.env.ALLOWED_ORIGINS ||
@@ -36,6 +48,8 @@ const ALLOWED_ORIGINS = new Set(
 
 function sendJSON(res, status, data) {
 
+  if (res.headersSent) return;
+
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store"
@@ -46,8 +60,19 @@ function sendJSON(res, status, data) {
 }
 
 
+function createError(message, statusCode = 500) {
+
+  const error = new Error(message);
+
+  error.statusCode = statusCode;
+
+  return error;
+
+}
+
+
 // =====================================
-// CORS
+// CORS SECURITY
 // =====================================
 
 function applyCORS(req, res) {
@@ -64,6 +89,11 @@ function applyCORS(req, res) {
   res.setHeader(
     "Access-Control-Allow-Headers",
     "Content-Type, Authorization"
+  );
+
+  res.setHeader(
+    "Access-Control-Max-Age",
+    "86400"
   );
 
   if (!origin) return true;
@@ -92,6 +122,67 @@ function applyCORS(req, res) {
 
 
 // =====================================
+// RATE LIMIT
+// =====================================
+
+function checkRateLimit(req, res) {
+
+  const forwarded = req.headers["x-forwarded-for"];
+
+  const ip = (
+    forwarded
+      ? String(forwarded).split(",")[0].trim()
+      : req.socket.remoteAddress || "unknown"
+  );
+
+  const now = Date.now();
+
+  let record = rateLimitStore.get(ip);
+
+  if (
+    !record ||
+    now - record.start > RATE_LIMIT_WINDOW
+  ) {
+
+    record = {
+      start: now,
+      count: 0
+    };
+
+  }
+
+  if (record.count >= RATE_LIMIT_MAX) {
+
+    const retryAfter = Math.ceil(
+      (record.start + RATE_LIMIT_WINDOW - now) / 1000
+    );
+
+    res.setHeader("Retry-After", retryAfter);
+
+    sendJSON(res, 429, {
+
+      success: false,
+
+      error: "API request limit exceeded.",
+
+      retryAfter
+
+    });
+
+    return false;
+
+  }
+
+  record.count++;
+
+  rateLimitStore.set(ip, record);
+
+  return true;
+
+}
+
+
+// =====================================
 // REQUEST BODY
 // =====================================
 
@@ -99,36 +190,46 @@ function readJSON(req) {
 
   return new Promise((resolve, reject) => {
 
-    let body = "";
+    let chunks = [];
     let size = 0;
+    let settled = false;
 
     req.on("data", chunk => {
+
+      if (settled) return;
 
       size += chunk.length;
 
       if (size > MAX_BODY_SIZE) {
 
-        const error = new Error(
-          "Request body too large"
-        );
+        settled = true;
 
-        error.statusCode = 413;
+        const error = createError(
+          "Request body too large.",
+          413
+        );
 
         reject(error);
 
-        req.pause();
+        req.resume();
 
         return;
 
       }
 
-      body += chunk.toString("utf8");
+      chunks.push(chunk);
 
     });
 
     req.on("end", () => {
 
-      if (!body) {
+      if (settled) return;
+
+      settled = true;
+
+      const raw = Buffer.concat(chunks).toString("utf8").trim();
+
+      if (!raw) {
 
         resolve({});
 
@@ -138,15 +239,35 @@ function readJSON(req) {
 
       try {
 
-        resolve(JSON.parse(body));
+        const data = JSON.parse(raw);
+
+        if (
+          !data ||
+          typeof data !== "object" ||
+          Array.isArray(data)
+        ) {
+
+          throw new Error();
+
+        }
+
+        resolve(data);
 
       } catch {
 
-        const error = new Error(
-          "Invalid JSON request"
+        reject(
+          createError("Invalid JSON request.", 400)
         );
 
-        error.statusCode = 400;
+      }
+
+    });
+
+    req.on("error", error => {
+
+      if (!settled) {
+
+        settled = true;
 
         reject(error);
 
@@ -154,103 +275,347 @@ function readJSON(req) {
 
     });
 
-    req.on("error", reject);
-
   });
 
 }
 
 
 // =====================================
-// GEMINI AI ENGINE
+// EXTERNAL API FETCH
 // =====================================
 
-async function openAIJson(systemPrompt, userData) {
+async function fetchWithTimeout(
+  url,
+  options = {},
+  timeout = 20000
+) {
 
-  if (!GEMINI_API_KEY) {
-    const error = new Error(
-      "GEMINI_API_KEY is missing in Railway Variables."
-    );
-    error.statusCode = 503;
+  const controller = new AbortController();
+
+  const timer = setTimeout(
+    () => controller.abort(),
+    timeout
+  );
+
+  try {
+
+    return await fetch(url, {
+
+      ...options,
+
+      signal: controller.signal
+
+    });
+
+  } catch (error) {
+
+    if (error.name === "AbortError") {
+
+      throw createError(
+        "External API request timed out.",
+        504
+      );
+
+    }
+
     throw error;
+
+  } finally {
+
+    clearTimeout(timer);
+
   }
 
-  const response = await fetch(
+}
+
+
+async function fetchJSON(
+  url,
+  options = {},
+  label = "External API",
+  timeout = 20000
+) {
+
+  const response = await fetchWithTimeout(
+    url,
+    options,
+    timeout
+  );
+
+  const raw = await response.text();
+
+  let data;
+
+  try {
+
+    data = raw ? JSON.parse(raw) : {};
+
+  } catch {
+
+    throw createError(
+      label + ": Invalid JSON response.",
+      502
+    );
+
+  }
+
+  if (!response.ok) {
+
+    const error = createError(
+      data.error?.message ||
+      data.error ||
+      data.message ||
+      `${label} failed.`,
+      response.status === 429 ? 503 : 502
+    );
+
+    error.upstreamStatus = response.status;
+
+    throw error;
+
+  }
+
+  return data;
+
+}
+
+
+// =====================================
+// GEMINI JSON ENGINE
+// =====================================
+
+async function openAIJson(
+  systemPrompt,
+  userData,
+  schema
+) {
+
+  if (!GEMINI_API_KEY) {
+
+    throw createError(
+      "GEMINI_API_KEY is missing in Railway Variables.",
+      503
+    );
+
+  }
+
+  const result = await fetchJSON(
+
     "https://generativelanguage.googleapis.com/v1beta/interactions",
+
     {
+
       method: "POST",
 
       headers: {
+
         "Content-Type": "application/json",
+
         "x-goog-api-key": GEMINI_API_KEY
+
       },
 
       body: JSON.stringify({
 
         model: GEMINI_MODEL,
 
-        input:
-          systemPrompt +
-          "\n\nUSER DATA:\n" +
-          JSON.stringify(userData),
+        system_instruction: systemPrompt,
+
+        input: JSON.stringify(userData),
+
+        store: false,
 
         response_format: {
+
           type: "text",
-          mime_type: "application/json"
+
+          mime_type: "application/json",
+
+          schema
+
         }
 
       })
-    }
+
+    },
+
+    "Gemini API",
+
+    GEMINI_TIMEOUT
+
   );
 
-  const result = await response.json();
 
-  if (!response.ok) {
-    const error = new Error(
-      result.error?.message ||
-      "Gemini API request failed."
-    );
+  // Extract model output
 
-    error.statusCode = response.status;
-    throw error;
-  }
-
-  const content = (result.steps || [])
-    .filter(step => step.type === "model_output")
-    .flatMap(step => step.content || [])
-    .filter(part => part.type === "text")
-    .map(part => part.text || "")
-    .join("")
-    .trim();
+  let content = result.output_text || "";
 
   if (!content) {
-    throw new Error(
-      "Gemini returned an empty response."
-    );
+
+    content = (result.steps || [])
+
+      .filter(step => step.type === "model_output")
+
+      .flatMap(step => step.content || [])
+
+      .filter(part => part.type === "text")
+
+      .map(part => part.text || "")
+
+      .join("");
+
   }
+
+  content = String(content).trim();
+
+  if (!content) {
+
+    throw createError(
+      "Gemini returned an empty response.",
+      502
+    );
+
+  }
+
+  // Remove Markdown fences
+
+  content = content
+
+    .replace(/^```(?:json)?\s*/i, "")
+
+    .replace(/\s*```$/, "")
+
+    .trim();
+
+
+  // Validate JSON
 
   try {
 
-    const cleaned = content
-      .replace(/^```(?:json)?\s*/i, "")
-      .replace(/\s*```$/, "")
-      .trim();
+    const parsed = JSON.parse(content);
 
-    return JSON.parse(cleaned);
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed)
+    ) {
 
-  } catch (error) {
+      throw new Error();
 
-    throw new Error(
-      "Gemini returned invalid JSON."
+    }
+
+    return parsed;
+
+  } catch {
+
+    throw createError(
+      "Gemini returned invalid JSON.",
+      502
     );
 
   }
+
 }
 
 
 // =====================================
-// AI SHORT VIDEO GENERATOR
-// SHORTSMAKER AI PRO GLOBAL 4.0
+// VIDEO JSON SCHEMA
+// =====================================
+
+const VIDEO_SCHEMA = {
+
+  type: "object",
+
+  properties: {
+
+    title: { type: "string" },
+
+    hook: { type: "string" },
+
+    description: { type: "string" },
+
+    narration: { type: "string" },
+
+    scenes: {
+
+      type: "array",
+
+      items: {
+
+        type: "object",
+
+        properties: {
+
+          scene: { type: "integer" },
+
+          duration: { type: "number" },
+
+          visual: { type: "string" },
+
+          narration: { type: "string" },
+
+          subtitle: { type: "string" },
+
+          searchKeywords: { type: "string" }
+
+        },
+
+        required: [
+
+          "scene",
+          "duration",
+          "visual",
+          "narration",
+          "subtitle",
+          "searchKeywords"
+
+        ]
+
+      }
+
+    },
+
+    captions: {
+
+      type: "array",
+
+      items: { type: "string" }
+
+    },
+
+    hashtags: {
+
+      type: "array",
+
+      items: { type: "string" }
+
+    },
+
+    language: { type: "string" },
+
+    platform: { type: "string" }
+
+  },
+
+  required: [
+
+    "title",
+    "hook",
+    "description",
+    "narration",
+    "scenes",
+    "captions",
+    "hashtags",
+    "language",
+    "platform"
+
+  ]
+
+};
+
+
+// =====================================
+// AI VIDEO GENERATOR
 // =====================================
 
 async function generateVideo(body) {
@@ -263,30 +628,36 @@ async function generateVideo(body) {
   ).trim();
 
   if (!topic) {
-    const error = new Error(
-      "Please enter a video topic."
+
+    throw createError(
+      "영상 주제를 입력하세요.",
+      400
     );
 
-    error.statusCode = 400;
-    throw error;
   }
 
-  const language = body.language || "ko";
+  const language = String(
+    body.language || "ko"
+  );
 
-  // 프런트엔드 length와 서버 duration 모두 지원
   const rawDuration = Number(
     body.duration ?? body.length ?? 60
   );
 
   const duration = Number.isFinite(rawDuration)
+
     ? Math.min(180, Math.max(5, rawDuration))
+
     : 60;
 
-  const platform =
-    body.platform || "YouTube Shorts";
+  const style = String(
+    body.style || "viral"
+  );
 
-  const style =
-    body.style || "Professional";
+  const platform = String(
+    body.platform || "YouTube Shorts"
+  );
+
 
   const systemPrompt = `
 
@@ -294,101 +665,123 @@ You are SHORTSMAKER AI PRO GLOBAL.
 
 Create original professional short-form video scripts.
 
-Requirements:
+IMPORTANT REQUIREMENTS:
 
-1. Create engaging opening hooks.
-2. Create original narration.
-3. Divide the video into scenes.
-4. Create subtitles for every scene.
-5. Provide visual descriptions.
-6. Provide footage search keywords.
-7. Create hashtags.
-8. Optimize for short-form platforms.
-9. Never copy existing copyrighted videos.
-10. Respond in the requested language.
-11. Match the requested video duration.
-12. Create a strong ending.
-
-Return valid JSON:
-
-{
-  "title": "",
-  "hook": "",
-  "description": "",
-  "narration": "",
-  "scenes": [
-    {
-      "scene": 1,
-      "duration": 10,
-      "visual": "",
-      "narration": "",
-      "subtitle": "",
-      "searchKeywords": ""
-    }
-  ],
-  "captions": [],
-  "hashtags": [],
-  "language": "",
-  "platform": ""
-}
+1. Create a powerful opening hook.
+2. Write original narration.
+3. Divide content into multiple scenes.
+4. Create subtitles for each scene.
+5. Provide detailed visual descriptions.
+6. Provide Pixabay footage search keywords.
+7. Create relevant hashtags.
+8. Optimize for short-form video platforms.
+9. Never copy copyrighted videos.
+10. Use the requested language for ALL content.
+11. Match the requested duration.
+12. Create an engaging ending.
+13. Return valid JSON only.
+14. Make every scene useful for actual video production.
 
 `;
 
   const generated = await openAIJson(
+
     systemPrompt,
+
     {
+
       topic,
+
       language,
+
       duration,
-      platform,
-      style
-    }
+
+      style,
+
+      platform
+
+    },
+
+    VIDEO_SCHEMA
+
   );
 
-  // Gemini 장면 데이터 확인
-  const sceneDetails = Array.isArray(generated.scenes)
-    ? generated.scenes
-    : [];
 
-  if (!sceneDetails.length) {
-    throw new Error(
-      "AI returned no video scenes."
+  if (
+    !Array.isArray(generated.scenes) ||
+    generated.scenes.length === 0
+  ) {
+
+    throw createError(
+      "AI returned no video scenes.",
+      502
     );
+
   }
 
-  // 프런트엔드가 사용하는 문자열 형식으로 변환
-  const scenes = sceneDetails.map(
-    (scene, index) => {
+
+  const sceneDetails = generated.scenes
+
+    .slice(0, 30)
+
+    .map((scene, index) => {
 
       if (typeof scene === "string") {
-        return scene;
+
+        return {
+
+          scene: index + 1,
+
+          narration: scene,
+
+          subtitle: scene,
+
+          visual: "",
+
+          duration: 5,
+
+          searchKeywords: ""
+
+        };
+
       }
 
-      if (!scene || typeof scene !== "object") {
-        return `장면 ${index + 1}`;
-      }
+      return {
 
-      return [
+        scene: Number(scene.scene) || index + 1,
 
-        scene.subtitle
-          ? "자막: " + scene.subtitle
-          : "",
+        duration: Number(scene.duration) || 5,
 
-        scene.narration
-          ? "내레이션: " + scene.narration
-          : "",
+        visual: String(scene.visual || ""),
 
-        scene.visual
-          ? "화면: " + scene.visual
-          : ""
+        narration: String(scene.narration || ""),
 
-      ].filter(Boolean).join("\n")
-        || `장면 ${index + 1}`;
+        subtitle: String(scene.subtitle || ""),
 
-    }
+        searchKeywords: String(
+          scene.searchKeywords || ""
+        )
+
+      };
+
+    });
+
+
+  // Frontend compatible narration array
+
+  const scenes = sceneDetails.map(scene =>
+
+    scene.narration ||
+
+    scene.subtitle ||
+
+    scene.visual ||
+
+    ""
+
   );
 
-  // 기존 상세 정보도 보존
+
   return {
 
     ...generated,
@@ -409,80 +802,139 @@ Return valid JSON:
 
 
 // =====================================
+// BLOG JSON SCHEMA
+// =====================================
+
+const BLOG_SCHEMA = {
+
+  type: "object",
+
+  properties: {
+
+    title: { type: "string" },
+
+    subtitle: { type: "string" },
+
+    content: { type: "string" },
+
+    summary: { type: "string" },
+
+    tags: {
+
+      type: "array",
+
+      items: { type: "string" }
+
+    },
+
+    metaDescription: { type: "string" }
+
+  },
+
+  required: [
+
+    "title",
+
+    "subtitle",
+
+    "content",
+
+    "summary",
+
+    "tags",
+
+    "metaDescription"
+
+  ]
+
+};
+
+
+// =====================================
 // AI BLOG GENERATOR
 // =====================================
 
 async function generateBlog(body) {
 
   const topic = String(
-    body.topic ||
-    body.prompt ||
-    ""
+    body.topic || body.prompt || ""
   ).trim();
 
   if (!topic) {
 
-    const error = new Error(
-      "Please enter a blog topic."
+    throw createError(
+      "블로그 주제를 입력하세요.",
+      400
     );
-
-    error.statusCode = 400;
-
-    throw error;
 
   }
 
-  const language =
-    body.language || "ko";
+  const language = String(
+    body.language || "ko"
+  );
 
   const systemPrompt = `
 
 You are SHORTSMAKER AI PRO GLOBAL BLOG ENGINE.
 
-Create original professional SEO-friendly blog content.
+Create professional original SEO-friendly blog content.
 
-Return valid JSON:
+Requirements:
 
-{
-  "title": "",
-  "subtitle": "",
-  "content": "",
-  "summary": "",
-  "tags": [],
-  "metaDescription": ""
-}
-
-Write in the requested language.
+1. Write a compelling title.
+2. Create a subtitle.
+3. Write detailed original content.
+4. Organize the article with clear sections.
+5. Include a useful summary.
+6. Create relevant SEO tags.
+7. Create a meta description.
+8. Use the requested language.
+9. Return valid JSON only.
 
 `;
 
   return await openAIJson(
+
     systemPrompt,
+
     {
+
       topic,
+
       language
-    }
+
+    },
+
+    BLOG_SCHEMA
+
   );
 
 }
 
-// ==========================================
-// GLOBAL TREND AI ENGINE 4.0
-// UNIFIED YOUTUBE SHORTS SEARCH
-// ==========================================
+
+// =====================================
+// GLOBAL TREND AI 4.1
+// UNIFIED YOUTUBE SEARCH ENGINE
+// =====================================
 
 function parseYouTubeDuration(duration) {
 
   const match = String(duration || "").match(
+
     /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/i
+
   );
 
   if (!match) return null;
 
   return (
+
     Number(match[1] || 0) * 3600 +
+
     Number(match[2] || 0) * 60 +
+
     Number(match[3] || 0)
+
   );
 
 }
@@ -490,41 +942,48 @@ function parseYouTubeDuration(duration) {
 
 function formatDuration(seconds) {
 
-  if (seconds === null || seconds === undefined) {
-    return "Unknown";
-  }
+  if (seconds === null) return "Unknown";
 
   const h = Math.floor(seconds / 3600);
+
   const m = Math.floor((seconds % 3600) / 60);
+
   const s = Math.floor(seconds % 60);
 
   return h > 0
+
     ? `${h}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`
+
     : `${m}:${String(s).padStart(2,"0")}`;
 
 }
 
 
+// =====================================
+// SINGLE TREND SEARCH FUNCTION
+// =====================================
+
 async function searchTrends(body) {
 
-  const topic = String(body.topic || "").trim();
+  const topic = String(
+    body.topic || ""
+  ).trim();
 
   if (!topic) {
 
-    const error = new Error("검색 주제를 입력하세요.");
-    error.statusCode = 400;
-    throw error;
+    throw createError(
+      "검색 주제를 입력하세요.",
+      400
+    );
 
   }
 
   if (!YOUTUBE_API_KEY) {
 
-    const error = new Error(
-      "YOUTUBE_API_KEY가 Railway Variables에 없습니다."
+    throw createError(
+      "YOUTUBE_API_KEY가 Railway Variables에 없습니다.",
+      503
     );
-
-    error.statusCode = 503;
-    throw error;
 
   }
 
@@ -539,99 +998,43 @@ async function searchTrends(body) {
     platformKey !== "global all platforms"
   ) {
 
-    const error = new Error(
-      `${requestedPlatform} 검색은 아직 공식 API 연동이 필요합니다. 현재 YouTube 검색을 지원합니다.`
+    throw createError(
+      `${requestedPlatform} 검색은 별도 공식 API 연결이 필요합니다.`,
+      501
     );
-
-    error.statusCode = 501;
-    throw error;
 
   }
 
-  const parsedMinViews = Number(body.minViews);
+  const parsedViews = Number(body.minViews);
 
-  const minViews = Number.isFinite(parsedMinViews)
-    ? Math.max(0, parsedMinViews)
+  const minViews = Number.isFinite(parsedViews)
+
+    ? Math.max(0, parsedViews)
+
     : 100000;
 
-  const parsedMaxResults = Number(body.maxResults);
+  const parsedMax = Number(body.maxResults);
 
-  const maxResults = Number.isFinite(parsedMaxResults)
-    ? Math.min(50, Math.max(1, Math.floor(parsedMaxResults)))
+  const maxResults = Number.isFinite(parsedMax)
+
+    ? Math.min(50, Math.max(1, Math.floor(parsedMax)))
+
     : 50;
 
   const MAX_SHORT_SECONDS = 180;
 
 
   // =====================================
-  // API FETCH HELPER
-  // =====================================
-
-  async function fetchYouTubeJSON(url, label) {
-
-    const controller = new AbortController();
-
-    const timer = setTimeout(
-      () => controller.abort(),
-      20000
-    );
-
-    try {
-
-      const response = await fetch(url, {
-        signal: controller.signal
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-
-        const error = new Error(
-          data.error?.message || `${label} 실패`
-        );
-
-        error.statusCode = 502;
-
-        throw error;
-
-      }
-
-      return data;
-
-    } catch (error) {
-
-      if (error.name === "AbortError") {
-
-        const timeoutError = new Error(
-          `${label}: YouTube 서버 응답 시간 초과`
-        );
-
-        timeoutError.statusCode = 504;
-
-        throw timeoutError;
-
-      }
-
-      throw error;
-
-    } finally {
-
-      clearTimeout(timer);
-
-    }
-
-  }
-
-
-  // =====================================
-  // 1. YOUTUBE SEARCH
+  // 1. SEARCH YOUTUBE
   // =====================================
 
   const searchURL = new URL(
+
     "https://www.googleapis.com/youtube/v3/search"
+
   );
 
-  const searchParams = {
+  const params = {
 
     part: "snippet",
 
@@ -651,25 +1054,36 @@ async function searchTrends(body) {
 
   };
 
-  Object.entries(searchParams).forEach(
+  Object.entries(params).forEach(
     ([key, value]) => {
+
       searchURL.searchParams.set(key, value);
+
     }
   );
 
-  const searchData = await fetchYouTubeJSON(
+
+  const searchData = await fetchJSON(
+
     searchURL,
-    "YouTube 영상 검색"
+
+    {},
+
+    "YouTube Search"
+
   );
 
 
   // =====================================
-  // 2. VIDEO ID COLLECTION
+  // 2. VIDEO IDS
   // =====================================
 
   const videoIds = (searchData.items || [])
+
     .map(item => item.id?.videoId)
+
     .filter(Boolean);
+
 
   if (!videoIds.length) {
 
@@ -681,15 +1095,11 @@ async function searchTrends(body) {
 
       platform: "YouTube",
 
-      requestedPlatform,
-
       minViews,
 
       total: 0,
 
       totalResults: 0,
-
-      searchedCount: 0,
 
       results: [],
 
@@ -703,39 +1113,57 @@ async function searchTrends(body) {
 
 
   // =====================================
-  // 3. VIDEO STATISTICS
+  // 3. VIDEO DETAILS
   // =====================================
 
   const detailsURL = new URL(
+
     "https://www.googleapis.com/youtube/v3/videos"
+
   );
 
   detailsURL.searchParams.set(
+
     "part",
+
     "snippet,statistics,contentDetails"
+
   );
 
   detailsURL.searchParams.set(
+
     "id",
+
     videoIds.join(",")
+
   );
 
   detailsURL.searchParams.set(
+
     "key",
+
     YOUTUBE_API_KEY
+
   );
 
-  const detailsData = await fetchYouTubeJSON(
+
+  const detailsData = await fetchJSON(
+
     detailsURL,
-    "YouTube 영상 통계 검색"
+
+    {},
+
+    "YouTube Statistics"
+
   );
 
 
   // =====================================
-  // 4. DATA NORMALIZATION
+  // 4. NORMALIZE DATA
   // =====================================
 
   const allVideos = (detailsData.items || [])
+
     .map(video => {
 
       const duration = video.contentDetails?.duration || "";
@@ -795,10 +1223,7 @@ async function searchTrends(body) {
         shortFormCandidate:
           durationSeconds !== null &&
           durationSeconds > 0 &&
-          durationSeconds <= MAX_SHORT_SECONDS,
-
-        shortFormNote:
-          "180초 이하 후보이며 세로형 또는 정사각형 여부는 별도 확인이 필요합니다."
+          durationSeconds <= MAX_SHORT_SECONDS
 
       };
 
@@ -806,19 +1231,18 @@ async function searchTrends(body) {
 
 
   // =====================================
-  // 5. VIEW + DURATION FILTER
+  // 5. FILTER
   // =====================================
 
   const results = allVideos
 
-    .filter(video => {
+    .filter(video =>
 
-      return (
-        video.views >= minViews &&
-        video.shortFormCandidate
-      );
+      video.views >= minViews &&
 
-    })
+      video.shortFormCandidate
+
+    )
 
     .sort((a, b) => b.views - a.views);
 
@@ -831,7 +1255,7 @@ async function searchTrends(body) {
 
     success: true,
 
-    version: "4.0",
+    version: "4.1",
 
     engine: "GLOBAL TREND AI",
 
@@ -855,17 +1279,23 @@ async function searchTrends(body) {
 
     videos: results,
 
-    notice:
-      platformKey === "global all platforms"
-        ? "현재 전체 플랫폼 선택은 YouTube 검색으로 처리됩니다. 다른 플랫폼은 별도 API 연동이 필요합니다."
-        : "YouTube 검색 결과입니다. 숏폼 후보는 180초 이하 기준이며 공식 Shorts 판정과는 다릅니다.",
+    nextPageToken:
+      searchData.nextPageToken || null,
 
-    message: "GLOBAL TREND AI 검색 완료"
+    notice:
+
+      platformKey === "global all platforms"
+
+        ? "현재 전체 플랫폼 검색은 YouTube 결과만 제공합니다."
+
+        : "180초 이하 숏폼 후보입니다. 세로형 여부와 공식 Shorts 판정은 별도 확인이 필요합니다.",
+
+    message: "GLOBAL TREND AI SEARCH COMPLETE"
 
   };
 
-}      
- 
+}
+
 
 // =====================================
 // PIXABAY MEDIA SEARCH
@@ -875,101 +1305,109 @@ async function searchPixabay(url) {
 
   if (!PIXABAY_API_KEY) {
 
-    const error = new Error(
-      "PIXABAY_API_KEY is missing in Railway Variables."
+    throw createError(
+      "PIXABAY_API_KEY is missing.",
+      503
     );
-
-    error.statusCode = 503;
-
-    throw error;
 
   }
 
-  const query =
-    url.searchParams.get("q") || "nature";
+  const query = String(
 
-  const type =
-    url.searchParams.get("type") || "video";
+    url.searchParams.get("q") || "nature"
+
+  ).slice(0, 100);
+
+  const type = String(
+
+    url.searchParams.get("type") || "video"
+
+  ).toLowerCase();
+
+  if (!["video", "image"].includes(type)) {
+
+    throw createError(
+      "Invalid Pixabay media type.",
+      400
+    );
+
+  }
 
   const page = Math.max(
+
     1,
+
     Number(url.searchParams.get("page") || 1)
+
   );
 
   const perPage = Math.min(
+
     50,
+
     Math.max(
+
       3,
+
       Number(url.searchParams.get("per_page") || 20)
+
     )
+
   );
 
-  const endpoint =
-    type === "video"
-      ? "https://pixabay.com/api/videos/"
-      : "https://pixabay.com/api/";
+  const endpoint = type === "video"
+
+    ? "https://pixabay.com/api/videos/"
+
+    : "https://pixabay.com/api/";
+
 
   const apiURL = new URL(endpoint);
 
-  apiURL.searchParams.set(
-    "key",
-    PIXABAY_API_KEY
-  );
+  apiURL.searchParams.set("key", PIXABAY_API_KEY);
 
-  apiURL.searchParams.set(
-    "q",
-    query
-  );
+  apiURL.searchParams.set("q", query);
 
-  apiURL.searchParams.set(
-    "page",
-    page
-  );
+  apiURL.searchParams.set("page", String(page));
 
-  apiURL.searchParams.set(
-    "per_page",
-    perPage
-  );
+  apiURL.searchParams.set("per_page", String(perPage));
 
-  apiURL.searchParams.set(
-    "safesearch",
-    "true"
-  );
+  apiURL.searchParams.set("safesearch", "true");
 
-  if (type !== "video") {
+  if (type === "image") {
 
-    apiURL.searchParams.set(
-      "image_type",
-      "photo"
-    );
+    apiURL.searchParams.set("image_type", "photo");
 
   }
 
-  const response = await fetch(apiURL);
 
-  const result = await response.json();
+  const result = await fetchJSON(
 
-  if (!response.ok) {
+    apiURL,
 
-    throw new Error(
-      result.error || "Pixabay search failed"
-    );
+    {},
 
-  }
+    "Pixabay Search"
 
-  const hits = result.hits || [];
+  );
 
-  const items = hits.map(item => {
+
+  const items = (result.hits || []).map(item => {
 
     if (type === "video") {
 
       const videos = item.videos || {};
 
       const selected =
+
         videos.medium ||
+
         videos.small ||
+
         videos.large ||
+
         videos.tiny ||
+
         {};
 
       return {
@@ -982,11 +1420,9 @@ async function searchPixabay(url) {
 
         duration: item.duration,
 
-        previewUrl:
-          selected.thumbnail || "",
+        previewUrl: selected.thumbnail || "",
 
-        mediaUrl:
-          selected.url || "",
+        mediaUrl: selected.url || "",
 
         width: selected.width || 0,
 
@@ -1026,7 +1462,10 @@ async function searchPixabay(url) {
 
   });
 
+
   return {
+
+    success: true,
 
     total: result.total || 0,
 
@@ -1046,64 +1485,20 @@ async function searchPixabay(url) {
 // =====================================
 
 const server = http.createServer(
+
   async (req, res) => {
-
-    if (!applyCORS(req, res)) {
-
-      sendJSON(res, 403, {
-
-        success: false,
-
-        error: "CORS origin not allowed."
-
-      });
-
-      return;
-
-    }
-
-    if (req.method === "OPTIONS") {
-
-      res.writeHead(204);
-
-      res.end();
-
-      return;
-
-    }
-
-    const url = new URL(
-      req.url,
-      `http://${req.headers.host || "localhost"}`
-    );
-
-    const path = url.pathname;
 
     try {
 
-      // SERVER HEALTH
+      // CORS
 
-      if (
-        req.method === "GET" &&
-        (
-          path === "/health" ||
-          path === "/api/health"
-        )
-      ) {
+      if (!applyCORS(req, res)) {
 
-        sendJSON(res, 200, {
+        sendJSON(res, 403, {
 
-          success: true,
+          success: false,
 
-          status: "online",
-
-          service:
-            "SHORTSMAKER AI PRO GLOBAL",
-
-          version: "4.0",
-
-          timestamp:
-            new Date().toISOString()
+          error: "CORS origin not allowed."
 
         });
 
@@ -1112,21 +1507,96 @@ const server = http.createServer(
       }
 
 
-      // HOME
+      // OPTIONS
+
+      if (req.method === "OPTIONS") {
+
+        res.writeHead(204);
+
+        res.end();
+
+        return;
+
+      }
+
+
+      const url = new URL(
+
+        req.url,
+
+        `http://${req.headers.host || "localhost"}`
+
+      );
+
+      const path = url.pathname;
+
+
+      // =====================================
+      // HEALTH CHECK
+      // =====================================
 
       if (
+
         req.method === "GET" &&
-        path === "/"
+
+        (
+
+          path === "/health" ||
+
+          path === "/api/health"
+
+        )
+
       ) {
 
         sendJSON(res, 200, {
 
           success: true,
 
-          message:
-            "SHORTSMAKER AI PRO GLOBAL SERVER",
+          status: "online",
 
-          version: "4.0",
+          service: "SHORTSMAKER AI PRO GLOBAL",
+
+          version: "4.1",
+
+          configured: {
+
+            gemini: Boolean(GEMINI_API_KEY),
+
+            youtube: Boolean(YOUTUBE_API_KEY),
+
+            pixabay: Boolean(PIXABAY_API_KEY)
+
+          },
+
+          timestamp: new Date().toISOString()
+
+        });
+
+        return;
+
+      }
+
+
+      // =====================================
+      // HOME
+      // =====================================
+
+      if (
+
+        req.method === "GET" &&
+
+        path === "/"
+
+      ) {
+
+        sendJSON(res, 200, {
+
+          success: true,
+
+          message: "SHORTSMAKER AI PRO GLOBAL SERVER",
+
+          version: "4.1",
 
           health: "/health"
 
@@ -1137,17 +1607,38 @@ const server = http.createServer(
       }
 
 
+      // =====================================
+      // API RATE LIMIT
+      // =====================================
+
+      if (
+
+        path.startsWith("/api/") &&
+
+        path !== "/api/health"
+
+      ) {
+
+        if (!checkRateLimit(req, res)) return;
+
+      }
+
+
+      // =====================================
       // AI VIDEO GENERATION
+      // =====================================
 
       if (
+
         req.method === "POST" &&
+
         path === "/api/generate"
+
       ) {
 
         const body = await readJSON(req);
 
-        const result =
-          await generateVideo(body);
+        const result = await generateVideo(body);
 
         sendJSON(res, 200, {
 
@@ -1166,17 +1657,21 @@ const server = http.createServer(
       }
 
 
-      // AI BLOG GENERATION
+      // =====================================
+      // AI BLOG
+      // =====================================
 
       if (
+
         req.method === "POST" &&
+
         path === "/api/blog"
+
       ) {
 
         const body = await readJSON(req);
 
-        const result =
-          await generateBlog(body);
+        const result = await generateBlog(body);
 
         sendJSON(res, 200, {
 
@@ -1194,40 +1689,57 @@ const server = http.createServer(
 
       }
 
-// =====================================
-// GLOBAL TREND API
-// =====================================
 
-if (
-  req.method === "POST" &&
-  path === "/api/trends"
-) {
-
-  const body = await readJSON(req);
-
-  const result = await searchTrends(body);
-
-  sendJSON(res, 200, {
-    success: true,
-    data: result
-  });
-
-  return;
-
-}
-      // PIXABAY SEARCH
+      // =====================================
+      // GLOBAL TREND
+      // =====================================
 
       if (
-        req.method === "GET" &&
-        (
-          path === "/api/pixabay" ||
-          path === "/api/media/search" ||
-          path === "/api/search-media"
-        )
+
+        req.method === "POST" &&
+
+        path === "/api/trends"
+
       ) {
 
-        const result =
-          await searchPixabay(url);
+        const body = await readJSON(req);
+
+        const result = await searchTrends(body);
+
+        sendJSON(res, 200, {
+
+          success: true,
+
+          data: result
+
+        });
+
+        return;
+
+      }
+
+
+      // =====================================
+      // PIXABAY
+      // =====================================
+
+      if (
+
+        req.method === "GET" &&
+
+        (
+
+          path === "/api/pixabay" ||
+
+          path === "/api/media/search" ||
+
+          path === "/api/search-media"
+
+        )
+
+      ) {
+
+        const result = await searchPixabay(url);
 
         sendJSON(res, 200, {
 
@@ -1244,7 +1756,40 @@ if (
       }
 
 
+      // =====================================
+      // GLOBAL PUBLISHER
+      // =====================================
+
+      if (
+
+        req.method === "POST" &&
+
+        path === "/api/publish"
+
+      ) {
+
+        sendJSON(res, 501, {
+
+          success: false,
+
+          code: "PUBLISH_NOT_CONFIGURED",
+
+          error:
+            "실제 글로벌 게시 API가 아직 연결되지 않았습니다.",
+
+          message:
+            "플랫폼별 OAuth 인증과 공식 게시 API 연결이 필요합니다."
+
+        });
+
+        return;
+
+      }
+
+
+      // =====================================
       // UNKNOWN ROUTE
+      // =====================================
 
       sendJSON(res, 404, {
 
@@ -1256,60 +1801,65 @@ if (
 
       });
 
+
     } catch (error) {
 
       console.error(
-        "[SERVER ERROR]",
+
+        "[SERVER 4.1 ERROR]",
+
         error.message
+
       );
 
       sendJSON(
+
         res,
+
         error.statusCode || 500,
+
         {
 
           success: false,
 
-          error: error.message
+          error: error.message,
+
+          upstreamStatus:
+            error.upstreamStatus || undefined
 
         }
+
       );
 
     }
 
   }
+
 );
 
 
 // =====================================
-// START
+// SERVER START
 // =====================================
 
 server.listen(PORT, "0.0.0.0", () => {
 
-  console.log(
-    "=================================="
-  );
+  console.log("==================================");
 
-  console.log(
-    "SHORTSMAKER AI PRO GLOBAL"
-  );
+  console.log("SHORTSMAKER AI PRO GLOBAL");
 
-  console.log(
-    "SERVER VERSION 4.0"
-  );
+  console.log("BACKEND VERSION 4.1");
 
-  console.log(
-    `PORT: ${PORT}`
-  );
+  console.log(`PORT: ${PORT}`);
 
-  console.log(
-    "SERVER STATUS: ONLINE"
-  );
+  console.log("SERVER STATUS: ONLINE");
 
-  console.log(
-    "=================================="
+  console.log("GEMINI:", Boolean(GEMINI_API_KEY));
 
-  );
+  console.log("YOUTUBE:", Boolean(YOUTUBE_API_KEY));
+
+  console.log("PIXABAY:", Boolean(PIXABAY_API_KEY));
+
+  console.log("==================================");
 
 });
