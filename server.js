@@ -466,133 +466,248 @@ Write in the requested language.
 
 }
 
-// =====================================
-// GLOBAL YOUTUBE TREND SEARCH
-// SHORTSMAKER AI PRO GLOBAL 4.0
-// =====================================
+// ==========================================
+// GLOBAL TREND AI ENGINE 4.0
+// UNIFIED YOUTUBE SHORTS SEARCH
+// ==========================================
+
+function parseYouTubeDuration(duration) {
+
+  const match = String(duration || "").match(
+    /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/i
+  );
+
+  if (!match) return null;
+
+  return (
+    Number(match[1] || 0) * 3600 +
+    Number(match[2] || 0) * 60 +
+    Number(match[3] || 0)
+  );
+
+}
+
+
+function formatDuration(seconds) {
+
+  if (seconds === null || seconds === undefined) {
+    return "Unknown";
+  }
+
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = Math.floor(seconds % 60);
+
+  return h > 0
+    ? `${h}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`
+    : `${m}:${String(s).padStart(2,"0")}`;
+
+}
+
 
 async function searchTrends(body) {
 
   const topic = String(body.topic || "").trim();
 
   if (!topic) {
+
     const error = new Error("검색 주제를 입력하세요.");
     error.statusCode = 400;
     throw error;
-  }
 
-  const platform = String(
-    body.platform || "YouTube"
-  ).toLowerCase();
-
-  if (
-    platform !== "youtube" &&
-    platform !== "global all platforms"
-  ) {
-    const error = new Error(
-      "현재 YouTube 검색만 지원합니다. 다른 플랫폼은 별도 API 연결이 필요합니다."
-    );
-
-    error.statusCode = 501;
-    throw error;
   }
 
   if (!YOUTUBE_API_KEY) {
+
     const error = new Error(
       "YOUTUBE_API_KEY가 Railway Variables에 없습니다."
     );
 
     error.statusCode = 503;
     throw error;
+
   }
 
-  const minViews = Math.max(
-    0,
-    Number(body.minViews || 100000)
-  );
+  const requestedPlatform = String(
+    body.platform || "YouTube"
+  ).trim();
 
-  const maxResults = Math.min(
-    50,
-    Math.max(1, Number(body.maxResults || 20))
-  );
+  const platformKey = requestedPlatform.toLowerCase();
 
-  // YouTube 영상 검색
+  if (
+    platformKey !== "youtube" &&
+    platformKey !== "global all platforms"
+  ) {
+
+    const error = new Error(
+      `${requestedPlatform} 검색은 아직 공식 API 연동이 필요합니다. 현재 YouTube 검색을 지원합니다.`
+    );
+
+    error.statusCode = 501;
+    throw error;
+
+  }
+
+  const parsedMinViews = Number(body.minViews);
+
+  const minViews = Number.isFinite(parsedMinViews)
+    ? Math.max(0, parsedMinViews)
+    : 100000;
+
+  const parsedMaxResults = Number(body.maxResults);
+
+  const maxResults = Number.isFinite(parsedMaxResults)
+    ? Math.min(50, Math.max(1, Math.floor(parsedMaxResults)))
+    : 50;
+
+  const MAX_SHORT_SECONDS = 180;
+
+
+  // =====================================
+  // API FETCH HELPER
+  // =====================================
+
+  async function fetchYouTubeJSON(url, label) {
+
+    const controller = new AbortController();
+
+    const timer = setTimeout(
+      () => controller.abort(),
+      20000
+    );
+
+    try {
+
+      const response = await fetch(url, {
+        signal: controller.signal
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+
+        const error = new Error(
+          data.error?.message || `${label} 실패`
+        );
+
+        error.statusCode = 502;
+
+        throw error;
+
+      }
+
+      return data;
+
+    } catch (error) {
+
+      if (error.name === "AbortError") {
+
+        const timeoutError = new Error(
+          `${label}: YouTube 서버 응답 시간 초과`
+        );
+
+        timeoutError.statusCode = 504;
+
+        throw timeoutError;
+
+      }
+
+      throw error;
+
+    } finally {
+
+      clearTimeout(timer);
+
+    }
+
+  }
+
+
+  // =====================================
+  // 1. YOUTUBE SEARCH
+  // =====================================
 
   const searchURL = new URL(
     "https://www.googleapis.com/youtube/v3/search"
   );
 
-  searchURL.searchParams.set(
-    "key",
-    YOUTUBE_API_KEY
+  const searchParams = {
+
+    part: "snippet",
+
+    q: topic,
+
+    type: "video",
+
+    order: "viewCount",
+
+    videoDuration: "short",
+
+    maxResults: String(maxResults),
+
+    safeSearch: "moderate",
+
+    key: YOUTUBE_API_KEY
+
+  };
+
+  Object.entries(searchParams).forEach(
+    ([key, value]) => {
+      searchURL.searchParams.set(key, value);
+    }
   );
 
-  searchURL.searchParams.set(
-    "part",
-    "snippet"
+  const searchData = await fetchYouTubeJSON(
+    searchURL,
+    "YouTube 영상 검색"
   );
 
-  searchURL.searchParams.set(
-    "type",
-    "video"
-  );
 
-  searchURL.searchParams.set(
-    "order",
-    "viewCount"
-  );
+  // =====================================
+  // 2. VIDEO ID COLLECTION
+  // =====================================
 
-  searchURL.searchParams.set(
-    "q",
-    topic
-  );
-
-  searchURL.searchParams.set(
-    "maxResults",
-    String(maxResults)
-  );
-
-  searchURL.searchParams.set(
-    "safeSearch",
-    "moderate"
-  );
-
-  const searchResponse = await fetch(searchURL);
-
-  const searchData = await searchResponse.json();
-
-  if (!searchResponse.ok) {
-    const error = new Error(
-      searchData.error?.message ||
-      "YouTube 검색 실패"
-    );
-
-    error.statusCode = 502;
-    throw error;
-  }
-
-  const ids = (searchData.items || [])
+  const videoIds = (searchData.items || [])
     .map(item => item.id?.videoId)
     .filter(Boolean);
 
-  if (!ids.length) {
+  if (!videoIds.length) {
+
     return {
+
+      success: true,
+
       topic,
+
+      platform: "YouTube",
+
+      requestedPlatform,
+
       minViews,
+
       total: 0,
-      results: []
+
+      totalResults: 0,
+
+      searchedCount: 0,
+
+      results: [],
+
+      videos: [],
+
+      message: "검색 결과가 없습니다."
+
     };
+
   }
 
-  // 조회수 및 통계 검색
+
+  // =====================================
+  // 3. VIDEO STATISTICS
+  // =====================================
 
   const detailsURL = new URL(
     "https://www.googleapis.com/youtube/v3/videos"
-  );
-
-  detailsURL.searchParams.set(
-    "key",
-    YOUTUBE_API_KEY
   );
 
   detailsURL.searchParams.set(
@@ -602,86 +717,155 @@ async function searchTrends(body) {
 
   detailsURL.searchParams.set(
     "id",
-    ids.join(",")
+    videoIds.join(",")
   );
 
-  const detailsResponse = await fetch(detailsURL);
+  detailsURL.searchParams.set(
+    "key",
+    YOUTUBE_API_KEY
+  );
 
-  const detailsData = await detailsResponse.json();
+  const detailsData = await fetchYouTubeJSON(
+    detailsURL,
+    "YouTube 영상 통계 검색"
+  );
 
-  if (!detailsResponse.ok) {
-    const error = new Error(
-      detailsData.error?.message ||
-      "YouTube 통계 검색 실패"
-    );
 
-    error.statusCode = 502;
-    throw error;
-  }
+  // =====================================
+  // 4. DATA NORMALIZATION
+  // =====================================
 
-  // 조회수 필터링
+  const allVideos = (detailsData.items || [])
+    .map(video => {
 
-  const results = (detailsData.items || [])
-    .map(video => ({
+      const duration = video.contentDetails?.duration || "";
 
-      videoId: video.id,
+      const durationSeconds = parseYouTubeDuration(
+        duration
+      );
 
-      title: video.snippet?.title || "",
-
-      description:
-        video.snippet?.description || "",
-
-      channel:
-        video.snippet?.channelTitle || "",
-
-      publishedAt:
-        video.snippet?.publishedAt || "",
-
-      views: Number(
+      const views = Number(
         video.statistics?.viewCount || 0
-      ),
+      );
 
-      likes: Number(
+      const likes = Number(
         video.statistics?.likeCount || 0
-      ),
+      );
 
-      comments: Number(
+      const comments = Number(
         video.statistics?.commentCount || 0
-      ),
+      );
 
-      duration:
-        video.contentDetails?.duration || "",
+      return {
 
-      thumbnail:
-        video.snippet?.thumbnails?.high?.url || "",
+        videoId: video.id,
 
-      url:
-        "https://www.youtube.com/watch?v=" +
-        video.id
+        title: video.snippet?.title || "",
 
-    }))
+        description:
+          video.snippet?.description || "",
 
-    .filter(video => video.views >= minViews)
+        channel:
+          video.snippet?.channelTitle || "",
+
+        publishedAt:
+          video.snippet?.publishedAt || "",
+
+        views,
+
+        likes,
+
+        comments,
+
+        duration,
+
+        durationSeconds,
+
+        durationLabel:
+          formatDuration(durationSeconds),
+
+        thumbnail:
+          video.snippet?.thumbnails?.high?.url ||
+          video.snippet?.thumbnails?.medium?.url ||
+          "",
+
+        url:
+          `https://www.youtube.com/watch?v=${video.id}`,
+
+        shortFormCandidate:
+          durationSeconds !== null &&
+          durationSeconds > 0 &&
+          durationSeconds <= MAX_SHORT_SECONDS,
+
+        shortFormNote:
+          "180초 이하 후보이며 세로형 또는 정사각형 여부는 별도 확인이 필요합니다."
+
+      };
+
+    });
+
+
+  // =====================================
+  // 5. VIEW + DURATION FILTER
+  // =====================================
+
+  const results = allVideos
+
+    .filter(video => {
+
+      return (
+        video.views >= minViews &&
+        video.shortFormCandidate
+      );
+
+    })
 
     .sort((a, b) => b.views - a.views);
+
+
+  // =====================================
+  // 6. FINAL RESPONSE
+  // =====================================
 
   return {
 
     success: true,
 
+    version: "4.0",
+
+    engine: "GLOBAL TREND AI",
+
     platform: "YouTube",
+
+    requestedPlatform,
 
     topic,
 
     minViews,
 
+    maxDurationSeconds: MAX_SHORT_SECONDS,
+
+    searchedCount: videoIds.length,
+
     total: results.length,
 
-    results
+    totalResults: results.length,
+
+    results,
+
+    videos: results,
+
+    notice:
+      platformKey === "global all platforms"
+        ? "현재 전체 플랫폼 선택은 YouTube 검색으로 처리됩니다. 다른 플랫폼은 별도 API 연동이 필요합니다."
+        : "YouTube 검색 결과입니다. 숏폼 후보는 180초 이하 기준이며 공식 Shorts 판정과는 다릅니다.",
+
+    message: "GLOBAL TREND AI 검색 완료"
 
   };
 
-}
+}      
+ 
 
 // =====================================
 // PIXABAY MEDIA SEARCH
@@ -856,242 +1040,7 @@ async function searchPixabay(url) {
 
 }
 
-// ==========================================
-// YOUTUBE GLOBAL TREND SEARCH ENGINE
-// SHORTSMAKER AI PRO GLOBAL
-// ==========================================
 
-async function searchYouTubeTrends(body) {
-
-  const topic = String(body.topic || "").trim();
-
-  const minViews = Math.max(
-    0,
-    Number(body.minViews) || 100000
-  );
-
-  const platform = String(
-    body.platform || "YouTube"
-  );
-
-  // 검색 주제 확인
-
-  if (!topic) {
-
-    const error = new Error(
-      "검색 주제를 입력하세요."
-    );
-
-    error.statusCode = 400;
-
-    throw error;
-
-  }
-
-  // API 키 확인
-
-  if (!YOUTUBE_API_KEY) {
-
-    const error = new Error(
-      "YOUTUBE_API_KEY가 Railway에 등록되지 않았습니다."
-    );
-
-    error.statusCode = 503;
-
-    throw error;
-
-  }
-
-  // 현재 YouTube 검색만 지원
-
-  if (platform !== "YouTube") {
-
-    const error = new Error(
-      "현재 연결된 검색 플랫폼은 YouTube입니다. YouTube를 선택하세요."
-    );
-
-    error.statusCode = 400;
-
-    throw error;
-
-  }
-
-  // =====================================
-  // 1. YOUTUBE VIDEO SEARCH
-  // =====================================
-
-  const searchURL = new URL(
-    "https://www.googleapis.com/youtube/v3/search"
-  );
-
-  const searchParams = {
-
-    part: "snippet",
-
-    q: topic,
-
-    type: "video",
-
-    order: "viewCount",
-
-    maxResults: "50",
-
-    safeSearch: "moderate",
-
-    key: YOUTUBE_API_KEY
-
-  };
-
-  Object.entries(searchParams).forEach(
-    ([key, value]) => {
-
-      searchURL.searchParams.set(key, value);
-
-    }
-  );
-
-  const searchResponse = await fetch(searchURL);
-
-  const searchData = await searchResponse.json();
-
-  if (!searchResponse.ok) {
-
-    const error = new Error(
-      searchData.error?.message ||
-      "YouTube 검색 요청 실패"
-    );
-
-    error.statusCode = 502;
-
-    throw error;
-
-  }
-
-  // 영상 ID 수집
-
-  const videoIds = (searchData.items || [])
-    .map(item => item.id?.videoId)
-    .filter(Boolean);
-
-  if (!videoIds.length) {
-
-    return {
-
-      success: true,
-
-      topic,
-
-      platform: "YouTube",
-
-      minViews,
-
-      totalResults: 0,
-
-      videos: []
-
-    };
-
-  }
-
-  // =====================================
-  // 2. VIDEO STATISTICS SEARCH
-  // =====================================
-
-  const videoURL = new URL(
-    "https://www.googleapis.com/youtube/v3/videos"
-  );
-
-  const videoParams = {
-
-    part: "snippet,statistics,contentDetails",
-
-    id: videoIds.join(","),
-
-    key: YOUTUBE_API_KEY
-
-  };
-
-  Object.entries(videoParams).forEach(
-    ([key, value]) => {
-
-      videoURL.searchParams.set(key, value);
-
-    }
-  );
-
-  const videoResponse = await fetch(videoURL);
-
-  const videoData = await videoResponse.json();
-
-  if (!videoResponse.ok) {
-
-    const error = new Error(
-      videoData.error?.message ||
-      "YouTube 통계 데이터 요청 실패"
-    );
-
-    error.statusCode = 502;
-
-    throw error;
-
-  }
-
-  // =====================================
-  // 3. VIEW COUNT FILTER
-  // =====================================
-
-  const videos = (videoData.items || [])
-
-    .filter(video => {
-
-      const views = Number(
-        video.statistics?.viewCount || 0
-      );
-
-      return views >= minViews;
-
-    })
-
-    .sort((a, b) => {
-
-      return Number(
-        b.statistics?.viewCount || 0
-      ) - Number(
-        a.statistics?.viewCount || 0
-      );
-
-    });
-
-  // =====================================
-  // 4. FINAL RESULTS
-  // =====================================
-
-  return {
-
-    success: true,
-
-    topic,
-
-    platform: "YouTube",
-
-    minViews,
-
-    searchedCount: videoIds.length,
-
-    totalResults: videos.length,
-
-    videos,
-
-    message:
-      "YouTube 글로벌 인기 영상 검색 완료"
-
-  };
-
-}
-
-// ==========================================
-// END YOUTUBE TREND SEARCH ENGINE
-// ==========================================
 // =====================================
 // MAIN SERVER
 // =====================================
