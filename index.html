@@ -277,7 +277,7 @@ placeholder="예: 세계에서 가장 인기 있는 여행지">
 <label>영상 제작 언어 (50개)</label>
 <select id="language"></select>
 
-<select id="language">
+
 <option value="ko">한국어</option>
 <option value="en">English</option>
 <option value="ja">日本語</option>
@@ -294,7 +294,7 @@ placeholder="예: 세계에서 가장 인기 있는 여행지">
 <option value="th">ไทย</option>
 <option value="id">Indonesia</option>
 <option value="it">Italiano</option>
-</select>
+
 
 <label>영상 주제</label>
 
@@ -399,14 +399,14 @@ placeholder="작성할 블로그 주제">
 <label>콘텐츠 언어 (50개)</label>
 <select id="blogLanguage"></select>
 
-<select id="blogLanguage">
+
 <option value="ko">한국어</option>
 <option value="en">English</option>
 <option value="ja">日本語</option>
 <option value="zh-CN">中文</option>
 <option value="es">Español</option>
 <option value="fr">Français</option>
-</select>
+
 
 <button class="primary" onclick="generateBlog()">
 ✍️ 블로그 콘텐츠 작성
@@ -2147,7 +2147,67 @@ if(savedEndpoint){
  document.getElementById("apiEndpoint").value=savedEndpoint;
 }
 
-// ★ 여기에 새로운 다국어 음성 코드를 추가합니다.
+// ==========================================
+// GLOBAL MULTILINGUAL VOICE INITIALIZATION
+// ==========================================
+
+populateLanguages();
+
+applyLanguageDirection();
+
+document.getElementById("language")
+.addEventListener("change",applyLanguageDirection);
+
+document.getElementById("blogLanguage")
+.addEventListener("change",applyLanguageDirection);
+
+function updateVoiceStatus(){
+
+ const status=document.getElementById("voiceStatus");
+
+ if(!("speechSynthesis" in window)){
+
+  status.textContent="이 브라우저는 음성 재생을 지원하지 않습니다.";
+
+  return;
+
+ }
+
+ const voices=speechSynthesis.getVoices();
+
+ if(!voices.length){
+
+  status.textContent="다국어 음성 엔진 불러오는 중...";
+
+  return;
+
+ }
+
+ const selected=document.getElementById("language").value;
+
+ const language=selected.split("-")[0].toLowerCase();
+
+ const matching=voices.filter(voice=>
+  voice.lang.toLowerCase().startsWith(language)
+ );
+
+ status.textContent=matching.length
+  ? "다국어 음성 엔진 준비 완료 · "+matching.length+"개 음성 사용 가능"
+  : "음성 엔진 연결 완료 · 해당 언어의 음성은 기기 지원 여부를 확인하세요.";
+
+}
+
+if("speechSynthesis" in window){
+
+ speechSynthesis.onvoiceschanged=updateVoiceStatus;
+
+}
+
+updateVoiceStatus();
+
+// ==========================================
+// END MULTILINGUAL VOICE INITIALIZATION
+// ==========================================
 
 addScene("여러분은 이 주제에 대해 알고 있나요?");
 addScene("첫 번째 놀라운 사실을 소개합니다.");
