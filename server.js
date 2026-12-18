@@ -2064,7 +2064,7 @@ const server = http.createServer(
 
           service: "SHORTSMAKER AI PRO GLOBAL",
 
-          version: "4.1",
+          version: "4.2",
 
           configured: {
 
@@ -2103,7 +2103,7 @@ const server = http.createServer(
 
           message: "SHORTSMAKER AI PRO GLOBAL SERVER",
 
-          version: "4.1",
+          version: "4.2",
 
           health: "/health"
 
@@ -2355,7 +2355,7 @@ server.listen(PORT, "0.0.0.0", () => {
 
   console.log("SHORTSMAKER AI PRO GLOBAL");
 
-  console.log("BACKEND VERSION 4.1");
+  console.log("BACKEND VERSION 4.2");
 
   console.log(`PORT: ${PORT}`);
 
