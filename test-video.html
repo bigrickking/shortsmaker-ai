@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SHORTSMAKER AI - VIDEO TEST</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 20px;
+  background: #080b14;
+  color: white;
+  font-family: Arial, sans-serif;
+  text-align: center;
+}
+
+h1 {
+  color: #39caff;
+  font-size: 23px;
+}
+
+.subtitle {
+  color: #aaa;
+  margin-bottom: 20px;
+}
+
+.video-container {
+  width: 100%;
+  max-width: 360px;
+  margin: auto;
+  background: #111a2c;
+  padding: 8px;
+  border-radius: 15px;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 9 / 16;
+  background: black;
+  border-radius: 10px;
+}
+
+.controls {
+  max-width: 420px;
+  margin: 20px auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+button {
+  padding: 14px 8px;
+  border: none;
+  border-radius: 8px;
+  background: #168ac0;
+  color: white;
+  font-weight: bold;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #39caff;
+  color: #06101a;
+}
+
+.status {
+  color: #39caff;
+  margin: 15px;
+  min-height: 24px;
+}
+
+.info {
+  max-width: 420px;
+  margin: 25px auto;
+  background: #111a2c;
+  padding: 18px;
+  border-radius: 10px;
+  text-align: left;
+  line-height: 1.8;
+  font-size: 14px;
+}
+
+</style>
+</head>
+
+<body>
+
+<h1>SHORTSMAKER AI PRO GLOBAL</h1>
+
+<div class="subtitle">
+GLOBAL AI MOVIE STUDIO · VIDEO TEST 1.0
+</div>
+
+<div class="video-container">
+  <canvas id="videoCanvas"
+          width="1080"
+          height="1920">
+  </canvas>
+</div>
+
+<div class="status" id="status">
+영상 준비 완료
+</div>
+
+<div class="controls">
+
+<button onclick="playVideo()">
+▶ 영상 재생
+</button>
+
+<button onclick="pauseVideo()">
+Ⅱ 일시정지
+</button>
+
+<button onclick="resetVideo()">
+↺ 처음부터
+</button>
+
+<button onclick="speakVideo()">
+🔊 한국어 음성
+</button>
+
+<button onclick="recordVideo()"
+        style="grid-column:span 2;background:#16a36b">
+🎬 WebM 영상 제작
+</button>
+
+</div>
+
+<div class="info">
+
+<b style="color:#39caff">
+테스트 영상 정보
+</b>
+
+<br>
+
+제목: 세계에서 가장 많은 관광객이 방문한 나라 TOP 5
+
+<br>
+영상 규격: 1080 × 1920
+
+<br>
+화면 비율: 9:16 세로형
+
+<br>
+장면: 5개
+
+<br>
+예상 영상 길이: 25초
+
+<br>
+음성: 한국어
+
+<br>
+영상 엔진: HTML5 Canvas + MediaRecorder
+
+</div>
+
+<script>
+
+const canvas =
+document.getElementById("videoCanvas");
+
+const ctx =
+canvas.getContext("2d");
+
+const statusBox =
+document.getElementById("status");
+
+const WIDTH = 1080;
+const HEIGHT = 1920;
+
+const SCENE_TIME = 5000;
+
+const scenes = [
+
+{
+  country: "FRANCE",
+  rank: "1위",
+  number: "79.4 MILLION",
+  place: "프랑스",
+  subtitle: "세계에서 가장 많은 관광객이 찾는 나라",
+  narration: "1위는 프랑스입니다. 2022년 약 7천940만 명의 관광객이 방문했습니다.",
+  image: "https://images.unsplash.com/photo-1502602898657-3e91760cbb34?w=1080"
+},
+
+{
+  country: "SPAIN",
+  rank: "2위",
+  number: "71.66 MILLION",
+  place: "스페인",
+  subtitle: "정열과 아름다운 해변의 나라",
+  narration: "2위는 스페인입니다. 아름다운 해변과 역사적인 도시로 약 7천166만 명이 방문했습니다.",
+  image: "https://images.unsplash.com/photo-1539037116277-4db20889f2d4?w=1080"
+},
+
+{
+  country: "USA",
+  rank: "3위",
+  number: "50.87 MILLION",
+  place: "미국",
+  subtitle: "자연과 도시가 공존하는 나라",
+  narration: "3위는 미국입니다. 약 5천87만 명의 관광객이 방문했습니다.",
+  image: "https://images.unsplash.com/photo-1501594907352-04cda38ebc29?w=1080"
+},
+
+{
+  country: "TURKEY",
+  rank: "4위",
+  number: "50.45 MILLION",
+  place: "튀르키예",
+  subtitle: "동서양의 문화가 만나는 곳",
+  narration: "4위는 튀르키예입니다. 약 5천45만 명의 관광객이 방문했습니다.",
+  image: "https://images.unsplash.com/photo-1524231757912-21f4fe3a7200?w=1080"
+},
+
+{
+  country: "ITALY",
+  rank: "5위",
+  number: "49.81 MILLION",
+  place: "이탈리아",
+  subtitle: "로마와 베네치아의 아름다움",
+  narration: "5위는 이탈리아입니다. 약 4천981만 명의 관광객이 방문했습니다."
+  ,
+  image: "https://images.unsplash.com/photo-1516483638261-f4dbaf036963?w=1080"
+}
+
+];
+
+const images = [];
+
+let currentScene = 0;
+let animationFrame = null;
+let startTime = 0;
+let elapsedBeforePause = 0;
+let playing = false;
+let recorder = null;
+let recordingChunks = [];
+
+
+// LOAD IMAGES
+
+function loadImages() {
+
+  return Promise.all(
+    scenes.map(scene => {
+
+      return new Promise(resolve => {
+
+        const img = new Image();
+
+        img.crossOrigin = "anonymous";
+
+        img.onload = () => {
+          images.push(img);
+          resolve();
+        };
+
+        img.onerror = () => {
+          images.push(null);
+          resolve();
+        };
+
+        img.src = scene.image;
+
+      });
+
+    })
+  );
+
+}
+
+
+// TEXT WRAPPING
+
+function drawText(text, x, y, maxWidth, lineHeight) {
+
+  const words = text.split(" ");
+
+  let line = "";
+
+  for (let i = 0; i < words.length; i++) {
+
+    const test = line + words[i] + " ";
+
+    if (
+      ctx.measureText(test).width > maxWidth &&
+      i > 0
+    ) {
+
+      ctx.fillText(line, x, y);
+
+      line = words[i] + " ";
+
+      y += lineHeight;
+
+    } else {
+
+      line = test;
+
+    }
+
+  }
+
+  ctx.fillText(line, x, y);
+
+}
+
+
+// DRAW SCENE
+
+function drawScene(index) {
+
+  const scene = scenes[index];
+
+  const img = images[index];
+
+  ctx.clearRect(0, 0, WIDTH, HEIGHT);
+
+  if (img) {
+
+    const scale = Math.max(
+      WIDTH / img.width,
+      HEIGHT / img.height
+    );
+
+    const w = img.width * scale;
+    const h = img.height * scale;
+
+    ctx.drawImage(
+      img,
+      (WIDTH - w) / 2,
+      (HEIGHT - h) / 2,
+      w,
+      h
+    );
+
+  } else {
+
+    const gradient = ctx.createLinearGradient(
+      0, 0, WIDTH, HEIGHT
+    );
+
+    gradient.addColorStop(0, "#102b4b");
+    gradient.addColorStop(1, "#07101d");
+
+    ctx.fillStyle = gradient;
+
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+  }
+
+
+  // DARK OVERLAY
+
+  const overlay = ctx.createLinearGradient(
+    0, 0, 0, HEIGHT
+  );
+
+  overlay.addColorStop(0, "rgba(0,0,0,0.25)");
+  overlay.addColorStop(0.4, "rgba(0,0,0,0.05)");
+  overlay.addColorStop(1, "rgba(0,0,0,0.85)");
+
+  ctx.fillStyle = overlay;
+
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+
+  // HEADER
+
+  ctx.fillStyle = "#39caff";
+
+  ctx.font = "bold 38px Arial";
+
+  ctx.fillText(
+    "SHORTSMAKER AI GLOBAL",
+    55,
+    105
+  );
+
+
+  // RANK
+
+  ctx.fillStyle = "#ffffff";
+
+  ctx.font = "bold 90px Arial";
+
+  ctx.fillText(
+    scene.rank,
+    65,
+    1220
+  );
+
+
+  // COUNTRY
+
+  ctx.font = "bold 105px Arial";
+
+  ctx.fillStyle = "#ffffff";
+
+  ctx.fillText(
+    scene.place,
+    65,
+    1370
+  );
+
+
+  // ENGLISH COUNTRY
+
+  ctx.fillStyle = "#39caff";
+
+  ctx.font = "bold 48px Arial";
+
+  ctx.fillText(
+    scene.country,
+    70,
+    1440
+  );
+
+
+  // VISITORS
+
+  ctx.fillStyle = "#ffd54a";
+
+  ctx.font = "bold 56px Arial";
+
+  ctx.fillText(
+    scene.number,
+    65,
+    1540
+  );
+
+
+  // DESCRIPTION
+
+  ctx.fillStyle = "#ffffff";
+
+  ctx.font = "42px Arial";
+
+  drawText(
+    scene.subtitle,
+    65,
+    1640,
+    950,
+    65
+  );
+
+
+  // FOOTER
+
+  ctx.fillStyle = "#39caff";
+
+  ctx.font = "bold 36px Arial";
+
+  ctx.fillText(
+    "WORLD TOURISM TOP 5",
+    65,
+    1830
+  );
+
+
+  ctx.fillStyle = "#ffffff";
+
+  ctx.font = "30px Arial";
+
+  ctx.fillText(
+    "자료 기준: 2022년",
+    65,
+    1880
+  );
+
+}
+
+
+// UPDATE TIMELINE
+
+function updateTimeline(timestamp) {
+
+  if (!playing) return;
+
+  const elapsed =
+    timestamp - startTime + elapsedBeforePause;
+
+  const sceneIndex = Math.min(
+    Math.floor(elapsed / SCENE_TIME),
+    scenes.length - 1
+  );
+
+  if (sceneIndex !== currentScene) {
+
+    currentScene = sceneIndex;
+
+    drawScene(currentScene);
+
+    statusBox.textContent =
+      scenes[currentScene].rank +
+      " " +
+      scenes[currentScene].place;
+
+  }
+
+  if (elapsed >= SCENE_TIME * scenes.length) {
+
+    playing = false;
+
+    elapsedBeforePause = 0;
+
+    cancelAnimationFrame(animationFrame);
+
+    statusBox.textContent = "영상 재생 완료";
+
+    if (recorder && recorder.state === "recording") {
+      recorder.stop();
+    }
+
+    return;
+
+  }
+
+  animationFrame =
+    requestAnimationFrame(updateTimeline);
+
+}
+
+
+// PLAY
+
+function playVideo() {
+
+  if (playing) return;
+
+  if (
+    elapsedBeforePause >=
+    SCENE_TIME * scenes.length
+  ) {
+
+    elapsedBeforePause = 0;
+    currentScene = 0;
+
+  }
+
+  playing = true;
+
+  startTime = performance.now();
+
+  animationFrame =
+    requestAnimationFrame(updateTimeline);
+
+  statusBox.textContent = "영상 재생 중";
+
+}
+
+
+// PAUSE
+
+function pauseVideo() {
+
+  if (!playing) return;
+
+  elapsedBeforePause +=
+    performance.now() - startTime;
+
+  playing = false;
+
+  cancelAnimationFrame(animationFrame);
+
+  statusBox.textContent = "일시정지";
+
+}
+
+
+// RESET
+
+function resetVideo() {
+
+  pauseVideo();
+
+  elapsedBeforePause = 0;
+
+  currentScene = 0;
+
+  drawScene(0);
+
+  speechSynthesis.cancel();
+
+  statusBox.textContent = "처음 화면";
+
+}
+
+
+// VOICE
+
+function speakVideo() {
+
+  speechSynthesis.cancel();
+
+  const text = scenes
+    .map(scene => scene.narration)
+    .join(" ");
+
+  const speech =
+    new SpeechSynthesisUtterance(text);
+
+  speech.lang = "ko-KR";
+
+  speech.rate = 1.0;
+
+  speech.pitch = 1.0;
+
+  speechSynthesis.speak(speech);
+
+  statusBox.textContent =
+    "한국어 음성 재생 중";
+
+}
+
+
+// WEBM RECORDING
+
+function recordVideo() {
+
+  if (!window.MediaRecorder ||
+      !canvas.captureStream) {
+
+    alert("이 브라우저는 영상 녹화를 지원하지 않습니다.");
+
+    return;
+
+  }
+
+  if (playing) {
+    pauseVideo();
+  }
+
+  speechSynthesis.cancel();
+
+  recordingChunks = [];
+
+  const stream = canvas.captureStream(30);
+
+  const mimeTypes = [
+    "video/webm;codecs=vp9",
+    "video/webm;codecs=vp8",
+    "video/webm"
+  ];
+
+  const mimeType = mimeTypes.find(
+    type => MediaRecorder.isTypeSupported(type)
+  );
+
+  recorder = new MediaRecorder(
+    stream,
+    mimeType ? { mimeType } : {}
+  );
+
+  recorder.ondataavailable = event => {
+
+    if (event.data.size > 0) {
+      recordingChunks.push(event.data);
+    }
+
+  };
+
+  recorder.onstop = () => {
+
+    const blob = new Blob(
+      recordingChunks,
+      { type: "video/webm" }
+    );
+
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement("a");
+
+    link.href = url;
+
+    link.download =
+      "SHORTSMAKER-TOP5-TRAVEL.webm";
+
+    link.click();
+
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+
+    stream.getTracks().forEach(track => track.stop());
+
+    statusBox.textContent =
+      "영상 제작 완료!";
+
+  };
+
+  resetVideo();
+
+  recorder.start();
+
+  statusBox.textContent =
+    "25초 영상 제작 중...";
+
+  playVideo();
+
+}
+
+
+// INITIALIZE
+
+async function initialize() {
+
+  statusBox.textContent =
+    "이미지 불러오는 중...";
+
+  await loadImages();
+
+  currentScene = 0;
+
+  drawScene(0);
+
+  statusBox.textContent =
+    "9:16 세로형 영상 준비 완료";
+
+}
+
+initialize();
+
+</script>
+
+</body>
+</html>
