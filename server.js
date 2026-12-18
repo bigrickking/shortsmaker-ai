@@ -956,11 +956,12 @@ function formatDuration(seconds) {
 
     : `${m}:${String(s).padStart(2,"0")}`;
 
+
 }
 
-
 // =====================================
-// SINGLE TREND SEARCH FUNCTION
+// GLOBAL TREND AI 4.2
+// ADVANCED YOUTUBE TREND ENGINE
 // =====================================
 
 async function searchTrends(body) {
@@ -970,21 +971,17 @@ async function searchTrends(body) {
   ).trim();
 
   if (!topic) {
-
     throw createError(
       "검색 주제를 입력하세요.",
       400
     );
-
   }
 
   if (!YOUTUBE_API_KEY) {
-
     throw createError(
-      "YOUTUBE_API_KEY가 Railway Variables에 없습니다.",
+      "YOUTUBE_API_KEY가 없습니다.",
       503
     );
-
   }
 
   const requestedPlatform = String(
@@ -997,41 +994,32 @@ async function searchTrends(body) {
     platformKey !== "youtube" &&
     platformKey !== "global all platforms"
   ) {
-
     throw createError(
-      `${requestedPlatform} 검색은 별도 공식 API 연결이 필요합니다.`,
+      "현재 YouTube 검색만 지원합니다.",
       501
     );
-
   }
 
   const parsedViews = Number(body.minViews);
 
   const minViews = Number.isFinite(parsedViews)
-
     ? Math.max(0, parsedViews)
-
     : 100000;
 
   const parsedMax = Number(body.maxResults);
 
   const maxResults = Number.isFinite(parsedMax)
-
     ? Math.min(50, Math.max(1, Math.floor(parsedMax)))
-
     : 50;
 
   const MAX_SHORT_SECONDS = 180;
 
-
   // =====================================
-  // 1. SEARCH YOUTUBE
+  // 1. YOUTUBE SEARCH
   // =====================================
 
   const searchURL = new URL(
-
     "https://www.googleapis.com/youtube/v3/search"
-
   );
 
   const params = {
@@ -1056,34 +1044,23 @@ async function searchTrends(body) {
 
   Object.entries(params).forEach(
     ([key, value]) => {
-
       searchURL.searchParams.set(key, value);
-
     }
   );
 
-
   const searchData = await fetchJSON(
-
     searchURL,
-
     {},
-
     "YouTube Search"
-
   );
-
 
   // =====================================
   // 2. VIDEO IDS
   // =====================================
 
   const videoIds = (searchData.items || [])
-
     .map(item => item.id?.videoId)
-
     .filter(Boolean);
-
 
   if (!videoIds.length) {
 
@@ -1091,86 +1068,82 @@ async function searchTrends(body) {
 
       success: true,
 
-      topic,
+      version: "4.2",
 
-      platform: "YouTube",
+      engine: "GLOBAL TREND AI",
+
+      topic,
 
       minViews,
 
-      total: 0,
+      searchedCount: 0,
 
-      totalResults: 0,
+      total: 0,
 
       results: [],
 
       videos: [],
 
-      message: "검색 결과가 없습니다."
+      diagnostics: {
+
+        searchResults:
+          Number(searchData.pageInfo?.totalResults || 0),
+
+        returnedVideos: 0,
+
+        detailsReturned: 0,
+
+        eligibleVideos: 0,
+
+        message: "검색 결과가 없습니다."
+
+      }
 
     };
 
   }
-
 
   // =====================================
   // 3. VIDEO DETAILS
   // =====================================
 
   const detailsURL = new URL(
-
     "https://www.googleapis.com/youtube/v3/videos"
-
   );
 
   detailsURL.searchParams.set(
-
     "part",
-
     "snippet,statistics,contentDetails"
-
   );
 
   detailsURL.searchParams.set(
-
     "id",
-
     videoIds.join(",")
-
   );
 
   detailsURL.searchParams.set(
-
     "key",
-
     YOUTUBE_API_KEY
-
   );
-
 
   const detailsData = await fetchJSON(
-
     detailsURL,
-
     {},
-
     "YouTube Statistics"
-
   );
 
-
   // =====================================
-  // 4. NORMALIZE DATA
+  // 4. ANALYZE VIDEO DATA
   // =====================================
 
   const allVideos = (detailsData.items || [])
-
     .map(video => {
 
-      const duration = video.contentDetails?.duration || "";
+      const duration =
+        video.contentDetails?.duration || "";
 
-      const durationSeconds = parseYouTubeDuration(
-        duration
-      );
+      const durationSeconds =
+        parseYouTubeDuration(duration);
 
       const views = Number(
         video.statistics?.viewCount || 0
@@ -1184,11 +1157,90 @@ async function searchTrends(body) {
         video.statistics?.commentCount || 0
       );
 
+      const publishedAt =
+        video.snippet?.publishedAt || "";
+
+      const publishedTime =
+        Date.parse(publishedAt);
+
+      const daysSincePublished =
+        Number.isFinite(publishedTime)
+          ? Math.max(
+              1,
+              (Date.now() - publishedTime) /
+              86400000
+            )
+          : null;
+
+      // Average daily views.
+      // This is not actual historical growth.
+
+      const averageViewsPerDay =
+        daysSincePublished
+          ? Math.round(
+              views / daysSincePublished
+            )
+          : 0;
+
+      // Engagement analysis
+
+      const likeRate = views > 0
+        ? Number(
+            (likes / views * 100).toFixed(2)
+          )
+        : 0;
+
+      const commentRate = views > 0
+        ? Number(
+            (comments / views * 100).toFixed(3)
+          )
+        : 0;
+
+      const engagementRate = views > 0
+        ? Number(
+            (
+              (likes + comments) /
+              views * 100
+            ).toFixed(2)
+          )
+        : 0;
+
+      const shortFormCandidate =
+        durationSeconds !== null &&
+        durationSeconds > 0 &&
+        durationSeconds <= MAX_SHORT_SECONDS;
+
+      // =====================================
+      // FILTER DIAGNOSTICS
+      // =====================================
+
+      const filterReasons = [];
+
+      if (views < minViews) {
+        filterReasons.push(
+          "조회수 기준 미달"
+        );
+      }
+
+      if (durationSeconds === null ||
+          durationSeconds <= 0) {
+        filterReasons.push(
+          "영상 길이 확인 불가"
+        );
+      } else if (
+        durationSeconds > MAX_SHORT_SECONDS
+      ) {
+        filterReasons.push(
+          "180초 초과"
+        );
+      }
+
       return {
 
         videoId: video.id,
 
-        title: video.snippet?.title || "",
+        title:
+          video.snippet?.title || "",
 
         description:
           video.snippet?.description || "",
@@ -1196,8 +1248,7 @@ async function searchTrends(body) {
         channel:
           video.snippet?.channelTitle || "",
 
-        publishedAt:
-          video.snippet?.publishedAt || "",
+        publishedAt,
 
         views,
 
@@ -1220,42 +1271,123 @@ async function searchTrends(body) {
         url:
           `https://www.youtube.com/watch?v=${video.id}`,
 
-        shortFormCandidate:
-          durationSeconds !== null &&
-          durationSeconds > 0 &&
-          durationSeconds <= MAX_SHORT_SECONDS
+        daysSincePublished:
+          daysSincePublished
+            ? Number(daysSincePublished.toFixed(1))
+            : null,
+
+        averageViewsPerDay,
+
+        likeRate,
+
+        commentRate,
+
+        engagementRate,
+
+        shortFormCandidate,
+
+        filterReasons,
+
+        eligible:
+          views >= minViews &&
+          shortFormCandidate
 
       };
 
     });
 
-
   // =====================================
-  // 5. FILTER
+  // 5. FILTER AND SORT
   // =====================================
 
   const results = allVideos
 
-    .filter(video =>
-
-      video.views >= minViews &&
-
-      video.shortFormCandidate
-
-    )
+    .filter(video => video.eligible)
 
     .sort((a, b) => b.views - a.views);
 
+  // Videos under 180 seconds,
+  // including those below the view threshold.
+
+  const shortCandidates = allVideos
+
+    .filter(video => video.shortFormCandidate)
+
+    .sort((a, b) => b.views - a.views);
+
+  // Diagnostic candidates
+
+  const diagnosticCandidates = allVideos
+
+    .slice()
+
+    .sort((a, b) => b.views - a.views)
+
+    .slice(0, 10);
 
   // =====================================
-  // 6. FINAL RESPONSE
+  // 6. DIAGNOSTICS
+  // =====================================
+
+  const belowMinViewsCount =
+    allVideos.filter(
+      video => video.views < minViews
+    ).length;
+
+  const overDurationCount =
+    allVideos.filter(
+      video =>
+        video.durationSeconds !== null &&
+        video.durationSeconds > MAX_SHORT_SECONDS
+    ).length;
+
+  const unknownDurationCount =
+    allVideos.filter(
+      video =>
+        video.durationSeconds === null ||
+        video.durationSeconds <= 0
+    ).length;
+
+  const eligibleDurationCount =
+    shortCandidates.length;
+
+  let diagnosticMessage =
+    "검색 및 분석 완료";
+
+  if (results.length === 0) {
+
+    if (allVideos.length === 0) {
+
+      diagnosticMessage =
+        "영상 상세 데이터를 가져오지 못했습니다.";
+
+    } else if (
+      eligibleDurationCount === 0
+    ) {
+
+      diagnosticMessage =
+        "180초 이하 영상이 없습니다.";
+
+    } else if (
+      belowMinViewsCount > 0
+    ) {
+
+      diagnosticMessage =
+        "조회수 기준을 통과한 영상이 없습니다.";
+
+    }
+
+  }
+
+  // =====================================
+  // 7. FINAL RESPONSE
   // =====================================
 
   return {
 
     success: true,
 
-    version: "4.1",
+    version: "4.2",
 
     engine: "GLOBAL TREND AI",
 
@@ -1267,34 +1399,74 @@ async function searchTrends(body) {
 
     minViews,
 
-    maxDurationSeconds: MAX_SHORT_SECONDS,
+    maxDurationSeconds:
+      MAX_SHORT_SECONDS,
 
-    searchedCount: videoIds.length,
+    searchedCount:
+      videoIds.length,
 
-    total: results.length,
+    detailsReturnedCount:
+      allVideos.length,
 
-    totalResults: results.length,
+    total:
+      results.length,
+
+    totalResults:
+      results.length,
 
     results,
 
     videos: results,
 
+    candidateVideos:
+      diagnosticCandidates,
+
+    shortCandidates:
+      shortCandidates.slice(0, 20),
+
+    diagnostics: {
+
+      searchResults:
+        Number(searchData.pageInfo?.totalResults || 0),
+
+      returnedVideos:
+        videoIds.length,
+
+      detailsReturned:
+        allVideos.length,
+
+      belowMinViews:
+        belowMinViewsCount,
+
+      overMaxDuration:
+        overDurationCount,
+
+      unknownDuration:
+        unknownDurationCount,
+
+      eligibleDuration:
+        eligibleDurationCount,
+
+      eligibleVideos:
+        results.length,
+
+      message:
+        diagnosticMessage
+
+    },
+
     nextPageToken:
       searchData.nextPageToken || null,
 
     notice:
+      "조회수, 일일 평균 조회수, 좋아요, 댓글, 참여율을 분석합니다. 일일 평균 조회수는 누적 조회수 기반 추정치입니다.",
 
-      platformKey === "global all platforms"
-
-        ? "현재 전체 플랫폼 검색은 YouTube 결과만 제공합니다."
-
-        : "180초 이하 숏폼 후보입니다. 세로형 여부와 공식 Shorts 판정은 별도 확인이 필요합니다.",
-
-    message: "GLOBAL TREND AI SEARCH COMPLETE"
+    message:
+      "GLOBAL TREND AI 4.2 SEARCH COMPLETE"
 
   };
 
-}
+}  
 
 
 // =====================================
