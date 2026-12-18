@@ -960,8 +960,8 @@ function formatDuration(seconds) {
 }
 
 // =====================================
-// GLOBAL TREND AI 4.2
-// ADVANCED YOUTUBE TREND ENGINE
+// GLOBAL TREND AI 4.3
+// MULTI-QUERY GLOBAL SEARCH
 // =====================================
 
 async function searchTrends(body) {
@@ -988,7 +988,8 @@ async function searchTrends(body) {
     body.platform || "YouTube"
   ).trim();
 
-  const platformKey = requestedPlatform.toLowerCase();
+  const platformKey =
+    requestedPlatform.toLowerCase();
 
   if (
     platformKey !== "youtube" &&
@@ -1013,62 +1014,169 @@ async function searchTrends(body) {
     : 50;
 
   const MAX_SHORT_SECONDS = 180;
+  const MAX_CANDIDATES = 200;
+
 
   // =====================================
-  // 1. YOUTUBE SEARCH
+  // 1. GLOBAL QUERY EXPANSION
   // =====================================
 
-  const searchURL = new URL(
-    "https://www.googleapis.com/youtube/v3/search"
-  );
+  const scenicTopic =
+    /(경치|풍경|절경|비경|자연|명소|여행|scenery|scenic|landscape|beautiful place|natural wonder|travel)/i
+      .test(topic);
 
-  const params = {
+  let queries;
 
-    part: "snippet",
+  if (scenicTopic) {
 
-    q: topic,
+    queries = [
 
-    type: "video",
+      topic,
 
-    order: "viewCount",
+      "most beautiful places in the world",
 
-    videoDuration: "short",
+      "world's best scenery",
 
-    maxResults: String(maxResults),
+      "natural wonders of the world"
 
-    safeSearch: "moderate",
+    ];
 
-    key: YOUTUBE_API_KEY
+  } else {
 
-  };
+    queries = [
 
-  Object.entries(params).forEach(
-    ([key, value]) => {
-      searchURL.searchParams.set(key, value);
+      topic,
+
+      `${topic} TOP 10`,
+
+      `${topic} shorts`,
+
+      `${topic} best`
+
+    ];
+
+  }
+
+  queries = [...new Set(
+    queries.map(q => q.trim().slice(0, 100))
+  )].slice(0, 4);
+
+
+  // =====================================
+  // 2. MULTI YOUTUBE SEARCH
+  // =====================================
+
+  const videoQueryMap = new Map();
+
+  let totalSearchResults = 0;
+
+  const queryErrors = [];
+
+  const nextPageTokens = [];
+
+  for (const query of queries) {
+
+    const searchURL = new URL(
+      "https://www.googleapis.com/youtube/v3/search"
+    );
+
+    const params = {
+
+      part: "snippet",
+
+      q: query,
+
+      type: "video",
+
+      order: "viewCount",
+
+      videoDuration: "short",
+
+      maxResults: String(maxResults),
+
+      safeSearch: "moderate",
+
+      key: YOUTUBE_API_KEY
+
+    };
+
+    Object.entries(params).forEach(
+      ([key, value]) => {
+        searchURL.searchParams.set(key, value);
+      }
+    );
+
+    try {
+
+      const searchData = await fetchJSON(
+        searchURL,
+        {},
+        "YouTube Search"
+      );
+
+      totalSearchResults += Number(
+        searchData.pageInfo?.totalResults || 0
+      );
+
+      if (searchData.nextPageToken) {
+        nextPageTokens.push({
+          query,
+          token: searchData.nextPageToken
+        });
+      }
+
+      for (const item of searchData.items || []) {
+
+        const videoId = item.id?.videoId;
+
+        if (!videoId) continue;
+
+        if (!videoQueryMap.has(videoId)) {
+          videoQueryMap.set(videoId, []);
+        }
+
+        videoQueryMap.get(videoId).push(query);
+
+      }
+
+    } catch (error) {
+
+      queryErrors.push({
+        query,
+        error: error.message
+      });
+
     }
-  );
 
-  const searchData = await fetchJSON(
-    searchURL,
-    {},
-    "YouTube Search"
-  );
+  }
+
 
   // =====================================
-  // 2. VIDEO IDS
+  // 3. UNIQUE VIDEO IDS
   // =====================================
 
-  const videoIds = (searchData.items || [])
-    .map(item => item.id?.videoId)
-    .filter(Boolean);
+  const videoIds = [
+    ...videoQueryMap.keys()
+  ].slice(0, MAX_CANDIDATES);
+
 
   if (!videoIds.length) {
+
+    if (queryErrors.length === queries.length) {
+
+      throw createError(
+        "모든 YouTube 검색 요청이 실패했습니다: " +
+        queryErrors[0].error,
+        502
+      );
+
+    }
 
     return {
 
       success: true,
 
-      version: "4.2",
+      version: "4.3",
 
       engine: "GLOBAL TREND AI",
 
@@ -1084,10 +1192,11 @@ async function searchTrends(body) {
 
       videos: [],
 
+      candidateVideos: [],
+
       diagnostics: {
 
-        searchResults:
-          Number(searchData.pageInfo?.totalResults || 0),
+        searchResults: totalSearchResults,
 
         returnedVideos: 0,
 
@@ -1103,201 +1212,387 @@ async function searchTrends(body) {
 
   }
 
-  // =====================================
-  // 3. VIDEO DETAILS
-  // =====================================
-
-  const detailsURL = new URL(
-    "https://www.googleapis.com/youtube/v3/videos"
-  );
-
-  detailsURL.searchParams.set(
-    "part",
-    "snippet,statistics,contentDetails"
-  );
-
-  detailsURL.searchParams.set(
-    "id",
-    videoIds.join(",")
-  );
-
-  detailsURL.searchParams.set(
-    "key",
-    YOUTUBE_API_KEY
-  );
-
-  const detailsData = await fetchJSON(
-    detailsURL,
-    {},
-    "YouTube Statistics"
-  );
 
   // =====================================
-  // 4. ANALYZE VIDEO DATA
+  // 4. FETCH VIDEO DETAILS
   // =====================================
 
-  const allVideos = (detailsData.items || [])
-    .map(video => {
+  const detailItems = [];
 
-      const duration =
-        video.contentDetails?.duration || "";
+  const detailErrors = [];
 
-      const durationSeconds =
-        parseYouTubeDuration(duration);
+  // YouTube videos.list supports
+  // up to 50 video IDs per request.
 
-      const views = Number(
-        video.statistics?.viewCount || 0
+  for (
+    let i = 0;
+    i < videoIds.length;
+    i += 50
+  ) {
+
+    const batch = videoIds.slice(
+      i,
+      i + 50
+    );
+
+    const detailsURL = new URL(
+      "https://www.googleapis.com/youtube/v3/videos"
+    );
+
+    detailsURL.searchParams.set(
+      "part",
+      "snippet,statistics,contentDetails"
+    );
+
+    detailsURL.searchParams.set(
+      "id",
+      batch.join(",")
+    );
+
+    detailsURL.searchParams.set(
+      "key",
+      YOUTUBE_API_KEY
+    );
+
+    try {
+
+      const detailsData = await fetchJSON(
+        detailsURL,
+        {},
+        "YouTube Statistics"
       );
 
-      const likes = Number(
-        video.statistics?.likeCount || 0
+      detailItems.push(
+        ...(detailsData.items || [])
       );
 
-      const comments = Number(
-        video.statistics?.commentCount || 0
+    } catch (error) {
+
+      detailErrors.push(error.message);
+
+    }
+
+  }
+
+
+  // =====================================
+  // 5. RELEVANCE ANALYSIS
+  // =====================================
+
+  const stopWords = new Set([
+
+    "세계",
+    "10대",
+    "top",
+    "the",
+    "and",
+    "for",
+    "with",
+    "world",
+    "worlds",
+    "best",
+    "most",
+    "shorts",
+    "video"
+
+  ]);
+
+  const topicTokens = (
+    topic.toLowerCase().match(
+      /[가-힣]{2,}|[a-z0-9]{3,}/g
+    ) || []
+  ).filter(word => !stopWords.has(word));
+
+
+  const scenicKeywords = [
+
+    "경치",
+    "풍경",
+    "절경",
+    "비경",
+    "아름다운 장소",
+    "아름다운 풍경",
+    "scenic",
+    "scenery",
+    "landscape",
+    "beautiful places",
+    "natural wonders",
+    "travel destination"
+
+  ];
+
+
+  function calculateRelevance(title, description) {
+
+    const t = title.toLowerCase();
+
+    const d = description.toLowerCase();
+
+    let score = 0;
+
+    const matchedKeywords = [];
+
+    for (const word of topicTokens) {
+
+      if (t.includes(word)) {
+
+        score += 3;
+
+        matchedKeywords.push(word);
+
+      } else if (d.includes(word)) {
+
+        score += 1;
+
+        matchedKeywords.push(word);
+
+      }
+
+    }
+
+    if (scenicTopic) {
+
+      for (const word of scenicKeywords) {
+
+        if (
+          t.includes(word) ||
+          d.includes(word)
+        ) {
+
+          score += t.includes(word) ? 3 : 1;
+
+          matchedKeywords.push(word);
+
+        }
+
+      }
+
+      const negativeKeywords = [
+
+        "크레인",
+        "사고",
+        "소년",
+        "구조",
+        "뉴스"
+
+      ];
+
+      for (const word of negativeKeywords) {
+
+        if (
+          t.includes(word) ||
+          d.includes(word)
+        ) {
+
+          score -= 2;
+
+        }
+
+      }
+
+    }
+
+    score = Math.max(0, score);
+
+    return {
+
+      relevanceScore: score,
+
+      relevanceKeywords: [
+        ...new Set(matchedKeywords)
+      ],
+
+      relevant: score >= (
+        scenicTopic ? 2 : 1
+      )
+
+    };
+
+  }
+
+
+  // =====================================
+  // 6. ANALYZE VIDEO STATISTICS
+  // =====================================
+
+  const allVideos = detailItems.map(video => {
+
+    const duration =
+      video.contentDetails?.duration || "";
+
+    const durationSeconds =
+      parseYouTubeDuration(duration);
+
+    const views = Number(
+      video.statistics?.viewCount || 0
+    );
+
+    const likes = Number(
+      video.statistics?.likeCount || 0
+    );
+
+    const comments = Number(
+      video.statistics?.commentCount || 0
+    );
+
+    const publishedAt =
+      video.snippet?.publishedAt || "";
+
+    const publishedTime =
+      Date.parse(publishedAt);
+
+    const daysSincePublished =
+      Number.isFinite(publishedTime)
+        ? Math.max(
+            1,
+            (Date.now() - publishedTime) /
+            86400000
+          )
+        : null;
+
+    const averageViewsPerDay =
+      daysSincePublished
+        ? Number(
+            (views / daysSincePublished).toFixed(2)
+          )
+        : 0;
+
+    const likeRate = views > 0
+      ? Number(
+          (likes / views * 100).toFixed(2)
+        )
+      : 0;
+
+    const commentRate = views > 0
+      ? Number(
+          (comments / views * 100).toFixed(3)
+        )
+      : 0;
+
+    const engagementRate = views > 0
+      ? Number(
+          (
+            (likes + comments) /
+            views * 100
+          ).toFixed(2)
+        )
+      : 0;
+
+    const shortFormCandidate =
+      durationSeconds !== null &&
+      durationSeconds > 0 &&
+      durationSeconds <= MAX_SHORT_SECONDS;
+
+    const title =
+      video.snippet?.title || "";
+
+    const description =
+      video.snippet?.description || "";
+
+    const relevance = calculateRelevance(
+      title,
+      description
+    );
+
+    const filterReasons = [];
+
+    if (views < minViews) {
+      filterReasons.push(
+        "조회수 기준 미달"
+      );
+    }
+
+    if (!shortFormCandidate) {
+
+      filterReasons.push(
+        "숏폼 길이 기준 미달"
       );
 
-      const publishedAt =
-        video.snippet?.publishedAt || "";
+    }
 
-      const publishedTime =
-        Date.parse(publishedAt);
+    if (!relevance.relevant) {
 
-      const daysSincePublished =
-        Number.isFinite(publishedTime)
-          ? Math.max(
-              1,
-              (Date.now() - publishedTime) /
-              86400000
-            )
-          : null;
+      filterReasons.push(
+        "주제 관련성 낮음"
+      );
 
-      // Average daily views.
-      // This is not actual historical growth.
+    }
 
-      const averageViewsPerDay =
+    return {
+
+      videoId: video.id,
+
+      title,
+
+      description,
+
+      channel:
+        video.snippet?.channelTitle || "",
+
+      publishedAt,
+
+      views,
+
+      likes,
+
+      comments,
+
+      duration,
+
+      durationSeconds,
+
+      durationLabel:
+        formatDuration(durationSeconds),
+
+      thumbnail:
+        video.snippet?.thumbnails?.high?.url ||
+        video.snippet?.thumbnails?.medium?.url ||
+        "",
+
+      url:
+        `https://www.youtube.com/watch?v=${video.id}`,
+
+      daysSincePublished:
         daysSincePublished
-          ? Math.round(
-              views / daysSincePublished
-            )
-          : 0;
+          ? Number(daysSincePublished.toFixed(1))
+          : null,
 
-      // Engagement analysis
+      averageViewsPerDay,
 
-      const likeRate = views > 0
-        ? Number(
-            (likes / views * 100).toFixed(2)
-          )
-        : 0;
+      likeRate,
 
-      const commentRate = views > 0
-        ? Number(
-            (comments / views * 100).toFixed(3)
-          )
-        : 0;
+      commentRate,
 
-      const engagementRate = views > 0
-        ? Number(
-            (
-              (likes + comments) /
-              views * 100
-            ).toFixed(2)
-          )
-        : 0;
+      engagementRate,
 
-      const shortFormCandidate =
-        durationSeconds !== null &&
-        durationSeconds > 0 &&
-        durationSeconds <= MAX_SHORT_SECONDS;
+      shortFormCandidate,
 
-      // =====================================
-      // FILTER DIAGNOSTICS
-      // =====================================
+      relevanceScore:
+        relevance.relevanceScore,
 
-      const filterReasons = [];
+      relevanceKeywords:
+        relevance.relevanceKeywords,
 
-      if (views < minViews) {
-        filterReasons.push(
-          "조회수 기준 미달"
-        );
-      }
+      relevant:
+        relevance.relevant,
 
-      if (durationSeconds === null ||
-          durationSeconds <= 0) {
-        filterReasons.push(
-          "영상 길이 확인 불가"
-        );
-      } else if (
-        durationSeconds > MAX_SHORT_SECONDS
-      ) {
-        filterReasons.push(
-          "180초 초과"
-        );
-      }
+      matchedQueries:
+        videoQueryMap.get(video.id) || [],
 
-      return {
+      filterReasons,
 
-        videoId: video.id,
+      eligible:
+        views >= minViews &&
+        shortFormCandidate &&
+        relevance.relevant
 
-        title:
-          video.snippet?.title || "",
+    };
 
-        description:
-          video.snippet?.description || "",
+  });
 
-        channel:
-          video.snippet?.channelTitle || "",
-
-        publishedAt,
-
-        views,
-
-        likes,
-
-        comments,
-
-        duration,
-
-        durationSeconds,
-
-        durationLabel:
-          formatDuration(durationSeconds),
-
-        thumbnail:
-          video.snippet?.thumbnails?.high?.url ||
-          video.snippet?.thumbnails?.medium?.url ||
-          "",
-
-        url:
-          `https://www.youtube.com/watch?v=${video.id}`,
-
-        daysSincePublished:
-          daysSincePublished
-            ? Number(daysSincePublished.toFixed(1))
-            : null,
-
-        averageViewsPerDay,
-
-        likeRate,
-
-        commentRate,
-
-        engagementRate,
-
-        shortFormCandidate,
-
-        filterReasons,
-
-        eligible:
-          views >= minViews &&
-          shortFormCandidate
-
-      };
-
-    });
 
   // =====================================
-  // 5. FILTER AND SORT
+  // 7. FINAL FILTER
   // =====================================
 
   const results = allVideos
@@ -1306,53 +1601,82 @@ async function searchTrends(body) {
 
     .sort((a, b) => b.views - a.views);
 
-  // Videos under 180 seconds,
-  // including those below the view threshold.
 
   const shortCandidates = allVideos
 
     .filter(video => video.shortFormCandidate)
 
-    .sort((a, b) => b.views - a.views);
+    .sort((a, b) => {
 
-  // Diagnostic candidates
+      if (
+        b.relevanceScore !== a.relevanceScore
+      ) {
+
+        return b.relevanceScore -
+          a.relevanceScore;
+
+      }
+
+      return b.views - a.views;
+
+    });
+
 
   const diagnosticCandidates = allVideos
 
     .slice()
 
-    .sort((a, b) => b.views - a.views)
+    .sort((a, b) => {
 
-    .slice(0, 10);
+      if (
+        b.relevanceScore !== a.relevanceScore
+      ) {
+
+        return b.relevanceScore -
+          a.relevanceScore;
+
+      }
+
+      return b.views - a.views;
+
+    })
+
+    .slice(0, 20);
+
 
   // =====================================
-  // 6. DIAGNOSTICS
+  // 8. DIAGNOSTICS
   // =====================================
 
-  const belowMinViewsCount =
+  const belowMinViews =
     allVideos.filter(
-      video => video.views < minViews
+      v => v.views < minViews
     ).length;
 
-  const overDurationCount =
+  const overDuration =
     allVideos.filter(
-      video =>
-        video.durationSeconds !== null &&
-        video.durationSeconds > MAX_SHORT_SECONDS
+      v =>
+        v.durationSeconds !== null &&
+        v.durationSeconds > MAX_SHORT_SECONDS
     ).length;
 
-  const unknownDurationCount =
+  const unknownDuration =
     allVideos.filter(
-      video =>
-        video.durationSeconds === null ||
-        video.durationSeconds <= 0
+      v =>
+        v.durationSeconds === null ||
+        v.durationSeconds <= 0
     ).length;
 
-  const eligibleDurationCount =
+  const eligibleDuration =
     shortCandidates.length;
 
+  const lowRelevance =
+    allVideos.filter(
+      v => !v.relevant
+    ).length;
+
   let diagnosticMessage =
-    "검색 및 분석 완료";
+    "GLOBAL TREND AI 4.3 검색 및 분석 완료";
 
   if (results.length === 0) {
 
@@ -1361,33 +1685,35 @@ async function searchTrends(body) {
       diagnosticMessage =
         "영상 상세 데이터를 가져오지 못했습니다.";
 
-    } else if (
-      eligibleDurationCount === 0
-    ) {
+    } else if (eligibleDuration === 0) {
 
       diagnosticMessage =
         "180초 이하 영상이 없습니다.";
 
-    } else if (
-      belowMinViewsCount > 0
-    ) {
+    } else if (belowMinViews > 0) {
 
       diagnosticMessage =
-        "조회수 기준을 통과한 영상이 없습니다.";
+        "조회수 100,000 기준을 통과한 영상이 없습니다.";
+
+    } else if (lowRelevance > 0) {
+
+      diagnosticMessage =
+        "주제 관련성이 높은 영상이 없습니다.";
 
     }
 
   }
 
+
   // =====================================
-  // 7. FINAL RESPONSE
+  // 9. FINAL RESPONSE
   // =====================================
 
   return {
 
     success: true,
 
-    version: "4.2",
+    version: "4.3",
 
     engine: "GLOBAL TREND AI",
 
@@ -1396,6 +1722,8 @@ async function searchTrends(body) {
     requestedPlatform,
 
     topic,
+
+    queries,
 
     minViews,
 
@@ -1422,12 +1750,12 @@ async function searchTrends(body) {
       diagnosticCandidates,
 
     shortCandidates:
-      shortCandidates.slice(0, 20),
+      shortCandidates.slice(0, 50),
 
     diagnostics: {
 
       searchResults:
-        Number(searchData.pageInfo?.totalResults || 0),
+        totalSearchResults,
 
       returnedVideos:
         videoIds.length,
@@ -1435,20 +1763,26 @@ async function searchTrends(body) {
       detailsReturned:
         allVideos.length,
 
-      belowMinViews:
-        belowMinViewsCount,
+      belowMinViews,
 
       overMaxDuration:
-        overDurationCount,
+        overDuration,
 
-      unknownDuration:
-        unknownDurationCount,
+      unknownDuration,
 
-      eligibleDuration:
-        eligibleDurationCount,
+      eligibleDuration,
+
+      lowRelevance,
 
       eligibleVideos:
         results.length,
+
+      queryCount:
+        queries.length,
+
+      queryErrors,
+
+      detailErrors,
 
       message:
         diagnosticMessage
@@ -1456,18 +1790,19 @@ async function searchTrends(body) {
     },
 
     nextPageToken:
-      searchData.nextPageToken || null,
+      nextPageTokens[0]?.token || null,
+
+    nextPageTokens,
 
     notice:
-      "조회수, 일일 평균 조회수, 좋아요, 댓글, 참여율을 분석합니다. 일일 평균 조회수는 누적 조회수 기반 추정치입니다.",
+      "최대 4개 검색어를 사용해 중복 제거 후 최대 200개 후보를 분석합니다. 일평균 조회수는 누적 조회수 기반 추정치입니다.",
 
     message:
-      "GLOBAL TREND AI 4.2 SEARCH COMPLETE"
+      "GLOBAL TREND AI 4.3 SEARCH COMPLETE"
 
   };
 
-}  
-
+}
 
 // =====================================
 // PIXABAY MEDIA SEARCH
