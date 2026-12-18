@@ -274,7 +274,8 @@ placeholder="예: 세계에서 가장 인기 있는 여행지">
 
 <h2>🎬 2. AI AUTOMATIC SHORTS MAKER</h2>
 
-<label>영상 제작 언어</label>
+<label>영상 제작 언어 (50개)</label>
+<select id="language"></select>
 
 <select id="language">
 <option value="ko">한국어</option>
@@ -343,7 +344,9 @@ placeholder="예: 세계에서 가장 신비한 장소 TOP 5">
 <button class="secondary" onclick="stopVoice()">
 ■ 음성 정지
 </button>
-
+<p id="voiceStatus" class="small">
+무료 다국어 음성 엔진 준비 중
+</p>
 <h2>🎥 영상 렌더링</h2>
 
 <label>장면당 시간</label>
@@ -393,7 +396,8 @@ placeholder="자동 생성 또는 직접 입력">
 <input id="blogTopic"
 placeholder="작성할 블로그 주제">
 
-<label>콘텐츠 언어</label>
+<label>콘텐츠 언어 (50개)</label>
+<select id="blogLanguage"></select>
 
 <select id="blogLanguage">
 <option value="ko">한국어</option>
@@ -781,7 +785,150 @@ const canvas=document.getElementById("screen");
 const ctx=canvas.getContext("2d");
 
 let scenes=[];
+// =====================================
+// SHORTSMAKER GLOBAL 50 LANGUAGES
+// =====================================
 
+const GLOBAL_LANGUAGES = [
+
+{code:"ko-KR",name:"한국어"},
+{code:"en-US",name:"English (US)"},
+{code:"en-GB",name:"English (UK)"},
+{code:"es-ES",name:"Español"},
+{code:"es-MX",name:"Español (México)"},
+{code:"fr-FR",name:"Français"},
+{code:"fr-CA",name:"Français (Canada)"},
+{code:"de-DE",name:"Deutsch"},
+{code:"it-IT",name:"Italiano"},
+{code:"pt-BR",name:"Português (Brasil)"},
+{code:"pt-PT",name:"Português (Portugal)"},
+{code:"ja-JP",name:"日本語"},
+{code:"zh-CN",name:"简体中文"},
+{code:"zh-TW",name:"繁體中文"},
+{code:"ru-RU",name:"Русский"},
+{code:"uk-UA",name:"Українська"},
+{code:"pl-PL",name:"Polski"},
+{code:"cs-CZ",name:"Čeština"},
+{code:"sk-SK",name:"Slovenčina"},
+{code:"hu-HU",name:"Magyar"},
+{code:"ro-RO",name:"Română"},
+{code:"bg-BG",name:"Български"},
+{code:"el-GR",name:"Ελληνικά"},
+{code:"nl-NL",name:"Nederlands"},
+{code:"sv-SE",name:"Svenska"},
+{code:"da-DK",name:"Dansk"},
+{code:"nb-NO",name:"Norsk"},
+{code:"fi-FI",name:"Suomi"},
+{code:"tr-TR",name:"Türkçe"},
+{code:"ar-SA",name:"العربية"},
+{code:"he-IL",name:"עברית"},
+{code:"fa-IR",name:"فارسی"},
+{code:"ur-PK",name:"اردو"},
+{code:"hi-IN",name:"हिन्दी"},
+{code:"bn-BD",name:"বাংলা"},
+{code:"ta-IN",name:"தமிழ்"},
+{code:"te-IN",name:"తెలుగు"},
+{code:"mr-IN",name:"मराठी"},
+{code:"gu-IN",name:"ગુજરાતી"},
+{code:"pa-IN",name:"ਪੰਜਾਬੀ"},
+{code:"th-TH",name:"ไทย"},
+{code:"vi-VN",name:"Tiếng Việt"},
+{code:"id-ID",name:"Bahasa Indonesia"},
+{code:"ms-MY",name:"Bahasa Melayu"},
+{code:"fil-PH",name:"Filipino"},
+{code:"sw-KE",name:"Kiswahili"},
+{code:"af-ZA",name:"Afrikaans"},
+{code:"am-ET",name:"አማርኛ"},
+{code:"km-KH",name:"ខ្មែរ"},
+{code:"my-MM",name:"မြန်မာ"}
+
+];
+
+function getLanguageName(code){
+
+ const item=GLOBAL_LANGUAGES.find(
+  x=>x.code===code
+ );
+
+ return item?item.name:code;
+
+}
+
+function normalizeLanguage(code){
+
+ const aliases={
+  ko:"ko-KR",
+  en:"en-US",
+  ja:"ja-JP",
+  es:"es-ES",
+  fr:"fr-FR",
+  de:"de-DE",
+  pt:"pt-BR",
+  ru:"ru-RU",
+  hi:"hi-IN",
+  ar:"ar-SA",
+  vi:"vi-VN",
+  th:"th-TH",
+  id:"id-ID",
+  it:"it-IT"
+ };
+
+ if(GLOBAL_LANGUAGES.some(x=>x.code===code)){
+  return code;
+ }
+
+ return aliases[code]||"ko-KR";
+
+}
+
+function populateLanguages(){
+
+ ["language","blogLanguage"].forEach(id=>{
+
+  const select=document.getElementById(id);
+
+  select.innerHTML="";
+
+  GLOBAL_LANGUAGES.forEach(item=>{
+
+   const option=document.createElement("option");
+
+   option.value=item.code;
+   option.textContent=item.name;
+
+   select.appendChild(option);
+
+  });
+
+  select.value="ko-KR";
+
+ });
+
+}
+
+function isRTLLanguage(code){
+
+ return /^(ar|he|fa|ur)(-|$)/i.test(code);
+
+}
+
+function applyLanguageDirection(){
+
+ const videoRTL=isRTLLanguage(
+  document.getElementById("language").value
+ );
+
+ const blogRTL=isRTLLanguage(
+  document.getElementById("blogLanguage").value
+ );
+
+ document.getElementById("scenes").dir=
+  videoRTL?"rtl":"ltr";
+
+ document.getElementById("blogContent").dir=
+  blogRTL?"rtl":"ltr";
+
+}
 function go(id){
  document.getElementById(id).scrollIntoView({
   behavior:"smooth"
@@ -1999,6 +2146,8 @@ const savedEndpoint=localStorage.getItem("apiEndpoint");
 if(savedEndpoint){
  document.getElementById("apiEndpoint").value=savedEndpoint;
 }
+
+// ★ 여기에 새로운 다국어 음성 코드를 추가합니다.
 
 addScene("여러분은 이 주제에 대해 알고 있나요?");
 addScene("첫 번째 놀라운 사실을 소개합니다.");
