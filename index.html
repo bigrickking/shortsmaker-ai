@@ -693,7 +693,13 @@ placeholder="예: https://your-server.up.railway.app">
 <button class="primary" onclick="saveSettings()">
 서버 설정 저장
 </button>
+<button class="secondary" onclick="testServerConnection()">
+🔎 Railway 서버 연결 테스트
+</button>
 
+<p id="serverStatus" class="status">
+서버 연결 확인 전
+</p>
 <p class="small">
 AI API 키를 이 HTML에 직접 입력하지 마세요.
 OpenAI, Gemini, 영상 생성 서비스 등의 비밀 키는
@@ -2221,7 +2227,89 @@ document.getElementById("projectFile").addEventListener("change",async e=>{
  }
 
 });
+// ==========================================
+// RAILWAY SERVER CONNECTION TEST
+// SHORTSMAKER AI PRO GLOBAL 4.2
+// ==========================================
 
+async function testServerConnection(){
+
+ const endpoint=document
+  .getElementById("apiEndpoint")
+  .value.trim()
+  .replace(/\/+$/,"");
+
+ const status=document.getElementById("serverStatus");
+
+ if(!endpoint){
+
+  status.textContent="서버 주소를 입력하세요.";
+
+  return;
+
+ }
+
+ status.textContent="Railway 서버 연결 확인 중...";
+
+ const controller=new AbortController();
+
+ const timeout=setTimeout(
+  ()=>controller.abort(),
+  15000
+ );
+
+ try{
+
+  const response=await fetch(
+   endpoint+"/health",
+   {
+    method:"GET",
+    cache:"no-store",
+    signal:controller.signal
+   }
+  );
+
+  const raw=await response.text();
+
+  let data={};
+
+  try{
+   data=JSON.parse(raw);
+  }catch(error){}
+
+  if(!response.ok){
+
+   throw new Error(
+    data.message||"HTTP "+response.status
+   );
+
+  }
+
+  status.textContent=
+   "✅ Railway 서버 연결 성공"+
+   " | "+(data.service||data.message||"서버 응답 정상")+
+   (data.version?" | 버전 "+data.version:"");
+
+ }catch(error){
+
+  status.textContent=
+   "❌ 서버 연결 실패: "+
+   (error.name==="AbortError"
+    ?"응답 시간 초과"
+    :error.message)+
+   " | 서버 상태 및 CORS 설정을 확인하세요.";
+
+ }finally{
+
+  clearTimeout(timeout);
+
+ }
+
+}
+
+// ==========================================
+// END RAILWAY CONNECTION TEST
+// ==========================================
 function saveSettings(){
 
  const endpoint=document.getElementById("apiEndpoint").value.trim();
@@ -2264,13 +2352,38 @@ function downloadBlob(blob,name){
 }
 
 
-// INITIALIZATION
+// ==========================================
+// SHORTSMAKER AI PRO GLOBAL 4.2
+// LATEST RAILWAY SERVER INITIALIZATION
+// ==========================================
 
-const savedEndpoint=localStorage.getItem("apiEndpoint");
+const DEFAULT_API_ENDPOINT=
+"https://shortsmaker-ai-production-6fd2ea51.up.railway.app";
 
-if(savedEndpoint){
- document.getElementById("apiEndpoint").value=savedEndpoint;
-}
+const savedEndpoint=String(
+ localStorage.getItem("apiEndpoint")||""
+).trim();
+
+const isOldServer=
+ savedEndpoint.includes("shortsmaker-ai-production") &&
+ !savedEndpoint.includes("6fd2ea51");
+
+const activeEndpoint=
+ (!savedEndpoint||isOldServer)
+ ?DEFAULT_API_ENDPOINT
+ :savedEndpoint.replace(/\/+$/,"");
+
+document.getElementById("apiEndpoint").value=
+ activeEndpoint;
+
+localStorage.setItem(
+ "apiEndpoint",
+ activeEndpoint
+);
+
+// ==========================================
+// END SERVER INITIALIZATION
+// ==========================================
 
 // ==========================================
 // GLOBAL MULTILINGUAL VOICE INITIALIZATION
