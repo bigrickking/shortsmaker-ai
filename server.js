@@ -465,12 +465,9 @@ async function fetchJSON(
 
 }
 
-
-  
-
-
 // =====================================
-// GEMINI JSON ENGINE
+// GEMINI AI ENGINE 4.3
+// AUTO FALLBACK MODEL
 // =====================================
 
 async function openAIJson(
@@ -488,129 +485,194 @@ async function openAIJson(
 
   }
 
-  const result = await fetchJSON(
+  // Primary + Fallback Models
 
-    "https://generativelanguage.googleapis.com/v1beta/interactions",
+  const models = [
+    GEMINI_MODEL,
+    GEMINI_FALLBACK_MODEL
+  ].filter((model, index, arr) =>
+    model && arr.indexOf(model) === index
+  );
 
-    {
+  let lastError = null;
 
-      method: "POST",
+  for (let i = 0; i < models.length; i++) {
 
-      headers: {
+    const model = models[i];
 
-        "Content-Type": "application/json",
+    try {
 
-        "x-goog-api-key": GEMINI_API_KEY
+      console.log(
+        `[GEMINI] Trying model: ${model}`
+      );
 
-      },
+      const result = await fetchJSON(
 
-      body: JSON.stringify({
+        "https://generativelanguage.googleapis.com/v1beta/interactions",
 
-        model: GEMINI_MODEL,
+        {
 
-        system_instruction: systemPrompt,
+          method: "POST",
 
-        input: JSON.stringify(userData),
+          headers: {
 
-        store: false,
+            "Content-Type": "application/json",
 
-        response_format: {
+            "x-goog-api-key": GEMINI_API_KEY
 
-          type: "text",
+          },
 
-          mime_type: "application/json",
+          body: JSON.stringify({
 
-          schema
+            model,
+
+            system_instruction: systemPrompt,
+
+            input: JSON.stringify(userData),
+
+            store: false,
+
+            response_format: {
+
+              type: "text",
+
+              mime_type: "application/json",
+
+              schema
+
+            }
+
+          })
+
+        },
+
+        "Gemini API",
+
+        GEMINI_TIMEOUT,
+
+        {
+
+          attempts: 4,
+
+          initialDelayMs: 2000,
+
+          maxDelayMs: 8000
 
         }
 
-      })
-
-    },
-
-    "Gemini API",
-
-GEMINI_TIMEOUT,
-
-{
-  attempts: 4,
-  initialDelayMs: 2000,
-  maxDelayMs: 8000
-}
-
-);
+      );
 
 
-  // Extract model output
+      // Extract model output
 
-  let content = result.output_text || "";
+      let content = result.output_text || "";
 
-  if (!content) {
+      if (!content) {
 
-    content = (result.steps || [])
+        content = (result.steps || [])
 
-      .filter(step => step.type === "model_output")
+          .filter(step =>
+            step.type === "model_output"
+          )
 
-      .flatMap(step => step.content || [])
+          .flatMap(step =>
+            step.content || []
+          )
 
-      .filter(part => part.type === "text")
+          .filter(part =>
+            part.type === "text"
+          )
 
-      .map(part => part.text || "")
+          .map(part =>
+            part.text || ""
+          )
 
-      .join("");
+          .join("");
 
-  }
-
-  content = String(content).trim();
-
-  if (!content) {
-
-    throw createError(
-      "Gemini returned an empty response.",
-      502
-    );
-
-  }
-
-  // Remove Markdown fences
-
-  content = content
-
-    .replace(/^```(?:json)?\s*/i, "")
-
-    .replace(/\s*```$/, "")
-
-    .trim();
+      }
 
 
-  // Validate JSON
+      content = String(content).trim();
 
-  try {
 
-    const parsed = JSON.parse(content);
+      if (!content) {
 
-    if (
-      !parsed ||
-      typeof parsed !== "object" ||
-      Array.isArray(parsed)
-    ) {
+        throw createError(
+          "Gemini returned an empty response.",
+          502
+        );
 
-      throw new Error();
+      }
+
+
+      // Remove Markdown fences
+
+      content = content
+
+        .replace(/^```(?:json)?\s*/i, "")
+
+        .replace(/\s*```$/, "")
+
+        .trim();
+
+
+      // Validate JSON
+
+      const parsed = JSON.parse(content);
+
+      if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        Array.isArray(parsed)
+      ) {
+
+        throw new Error(
+          "Invalid Gemini JSON response."
+        );
+
+      }
+
+
+      console.log(
+        `[GEMINI] SUCCESS: ${model}`
+      );
+
+      return parsed;
+
+
+    } catch (error) {
+
+      lastError = error;
+
+      console.error(
+        `[GEMINI] Model failed: ${model}`,
+        error.message
+      );
+
+      if (i < models.length - 1) {
+
+        console.warn(
+          "[GEMINI] Switching to fallback model..."
+        );
+
+      }
 
     }
 
-    return parsed;
-
-  } catch {
-
-    throw createError(
-      "Gemini returned invalid JSON.",
-      502
-    );
-
   }
 
+
+  throw lastError || createError(
+    "All Gemini models failed.",
+    503
+  );
+
 }
+  
+
+
+
+
 
 
 // =====================================
