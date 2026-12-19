@@ -955,49 +955,217 @@ function drawScenes(){
  drawPreview();
 }
 
-function drawPreview(){
+// ==========================================
+// GLOBAL MULTILINGUAL VIDEO RENDERING 4.2
+// 50 LANGUAGES + RTL + CJK SUPPORT
+// ==========================================
+
+function drawSceneFrame(text){
+
+ const language=normalizeLanguage(
+  document.getElementById("language").value
+ );
+
+ const rtl=isRTLLanguage(language);
 
  ctx.fillStyle="#080b14";
  ctx.fillRect(0,0,720,1280);
 
+ ctx.save();
+
+ if("direction" in ctx){
+  ctx.direction=rtl?"rtl":"ltr";
+ }
+
+ ctx.textAlign="center";
+
  ctx.fillStyle="#39caff";
  ctx.font="bold 42px Arial";
- ctx.textAlign="center";
  ctx.fillText("SHORTSMAKER AI",360,180);
 
  ctx.fillStyle="white";
- ctx.font="bold 46px Arial";
+ ctx.font="bold 50px Arial";
 
- const text=scenes[0]||"AI VIDEO STUDIO";
-
- wrapText(text,360,520,600,65);
+ wrapText(
+  text,
+  360,
+  520,
+  600,
+  70,
+  language
+ );
 
  ctx.fillStyle="#39caff";
  ctx.font="30px Arial";
  ctx.fillText("GLOBAL CONTENT",360,1150);
+
+ ctx.restore();
+
 }
 
-function wrapText(text,x,y,maxWidth,lineHeight){
 
- const words=text.split(" ");
- let line="";
+// ==========================================
+// MULTILINGUAL TEXT WRAPPING
+// ==========================================
 
- for(let i=0;i<words.length;i++){
+function wrapText(
+ text,
+ x,
+ y,
+ maxWidth,
+ lineHeight,
+ language="ko-KR"
+){
 
-  const test=line+words[i]+" ";
+ const locale=normalizeLanguage(language);
 
-  if(ctx.measureText(test).width>maxWidth && i>0){
-   ctx.fillText(line,x,y);
-   line=words[i]+" ";
-   y+=lineHeight;
-  }else{
-   line=test;
+ const paragraphs=String(text||"")
+  .replace(/\r\n?/g,"\n")
+  .split("\n");
+
+ const lines=[];
+
+ function getSegments(value){
+
+  if(typeof Intl!=="undefined" && Intl.Segmenter){
+
+   return Array.from(
+    new Intl.Segmenter(locale,{
+     granularity:"word"
+    }).segment(value),
+    item=>item.segment
+   );
+
   }
+
+  if(/\s/u.test(value)){
+   return value.match(/\S+\s*|\s+/gu)||[];
+  }
+
+  return Array.from(value);
+
  }
 
- ctx.fillText(line,x,y);
+ paragraphs.forEach(paragraph=>{
+
+  if(!paragraph){
+   lines.push("");
+   return;
+  }
+
+  let line="";
+
+  const segments=getSegments(paragraph);
+
+  segments.forEach(segment=>{
+
+   const candidate=line+segment;
+
+   if(ctx.measureText(candidate).width<=maxWidth){
+
+    line=candidate;
+    return;
+
+   }
+
+   if(line.trim()){
+
+    lines.push(line.trim());
+    line="";
+
+   }
+
+   const token=segment.trimStart();
+
+   if(ctx.measureText(token).width<=maxWidth){
+
+    line=token;
+    return;
+
+   }
+
+   const characters=
+    typeof Intl!=="undefined" && Intl.Segmenter
+     ?Array.from(
+       new Intl.Segmenter(locale,{
+        granularity:"grapheme"
+       }).segment(token),
+       item=>item.segment
+      )
+     :Array.from(token);
+
+   characters.forEach(character=>{
+
+    if(
+     line &&
+     ctx.measureText(line+character).width>maxWidth
+    ){
+
+     lines.push(line.trim());
+     line="";
+
+    }
+
+    line+=character;
+
+   });
+
+  });
+
+  if(line.trim()){
+   lines.push(line.trim());
+  }
+
+ });
+
+ ctx.save();
+
+ ctx.textAlign="center";
+
+ if("direction" in ctx){
+  ctx.direction=isRTLLanguage(locale)?"rtl":"ltr";
+ }
+
+ const maxLines=8;
+
+ const visibleLines=lines.slice(0,maxLines);
+
+ if(lines.length>maxLines){
+  visibleLines[maxLines-1]+="…";
+ }
+
+ visibleLines.forEach((line,index)=>{
+
+  ctx.fillText(
+   line,
+   x,
+   y+(index*lineHeight),
+   maxWidth
+  );
+
+ });
+
+ ctx.restore();
+
 }
 
+
+// ==========================================
+// PREVIEW UPDATE
+// ==========================================
+
+function drawPreview(){
+
+ drawSceneFrame(
+  scenes[0]||"AI VIDEO STUDIO"
+ );
+
+}
+
+// ==========================================
+// END MULTILINGUAL RENDERING 4.2
+// ==========================================
+ 
 function makeScript(topic,style){
 
  if(style==="shopping"){
@@ -1183,22 +1351,7 @@ async function renderVideo(){
    Math.floor(elapsed/(duration*1000))
   );
 
-  ctx.fillStyle="#080b14";
-  ctx.fillRect(0,0,720,1280);
-
-  ctx.fillStyle="#39caff";
-  ctx.font="bold 42px Arial";
-  ctx.textAlign="center";
-  ctx.fillText("SHORTSMAKER AI",360,180);
-
-  ctx.fillStyle="white";
-  ctx.font="bold 50px Arial";
-
-  wrapText(scenes[index],360,520,600,70);
-
-  ctx.fillStyle="#39caff";
-  ctx.font="30px Arial";
-  ctx.fillText("GLOBAL CONTENT",360,1150);
+  drawSceneFrame(scenes[index]);
 
   document.getElementById("bar").style.width=
    Math.min(100,elapsed/total*100)+"%";
