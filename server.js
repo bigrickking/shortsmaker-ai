@@ -22,6 +22,10 @@ const PIXABAY_API_KEY = process.env.PIXABAY_API_KEY;
 const GEMINI_MODEL =
   process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
+// Optional fallback model
+const GEMINI_FALLBACK_MODEL =
+  String(process.env.GEMINI_FALLBACK_MODEL || "").trim();
+
 const GEMINI_TIMEOUT = 60000;
 
 const MAX_BODY_SIZE = 2 * 1024 * 1024;
