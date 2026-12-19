@@ -328,56 +328,141 @@ async function fetchWithTimeout(
 
 }
 
+function waitForRetry(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
 
 async function fetchJSON(
   url,
   options = {},
   label = "External API",
-  timeout = 20000
+  timeout = 20000,
+  retryOptions = null
 ) {
 
-  const response = await fetchWithTimeout(
-    url,
-    options,
-    timeout
+  const retryableStatuses = [
+    408, 429, 500, 502, 503, 504
+  ];
+
+  const maxAttempts = retryOptions
+    ? Math.max(
+        1,
+        Math.min(5, Number(retryOptions.attempts) || 4)
+      )
+    : 1;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+
+    try {
+
+      const response = await fetchWithTimeout(
+        url,
+        options,
+        timeout
+      );
+
+      const raw = await response.text();
+
+      let data;
+
+      try {
+        data = raw ? JSON.parse(raw) : {};
+      } catch {
+        throw createError(
+          label + ": Invalid JSON response.",
+          502
+        );
+      }
+
+      if (!response.ok) {
+
+        const retryable =
+          retryableStatuses.includes(response.status);
+
+        const error = createError(
+          data.error?.message ||
+          data.error ||
+          data.message ||
+          `${label} failed.`,
+          retryable ? 503 : 502
+        );
+
+        error.upstreamStatus = response.status;
+        error.retryable = retryable;
+
+        const retryAfter = Number(
+          response.headers.get("retry-after")
+        );
+
+        if (Number.isFinite(retryAfter) && retryAfter > 0) {
+          error.retryAfterMs = retryAfter * 1000;
+        }
+
+        throw error;
+      }
+
+      return data;
+
+    } catch (error) {
+
+      const retryable =
+        error.retryable === true ||
+        error.statusCode === 504 ||
+        error.name === "TypeError";
+
+      if (
+        !retryOptions ||
+        !retryable ||
+        attempt >= maxAttempts
+      ) {
+
+        error.retryAttempts = attempt;
+        throw error;
+
+      }
+
+      const initialDelay =
+        Number(retryOptions.initialDelayMs) || 2000;
+
+      const maxDelay =
+        Number(retryOptions.maxDelayMs) || 8000;
+
+      const backoff = Math.min(
+        maxDelay,
+        initialDelay * Math.pow(2, attempt - 1)
+      );
+
+      const jitter = Math.floor(Math.random() * 500);
+
+      const delay = Math.min(
+        15000,
+        Math.max(
+          backoff + jitter,
+          error.retryAfterMs || 0
+        )
+      );
+
+      console.warn(
+        `[${label}] Retry ${attempt}/${maxAttempts - 1}`,
+        `Waiting ${delay}ms:`,
+        error.message
+      );
+
+      await waitForRetry(delay);
+
+    }
+
+  }
+
+  throw createError(
+    `${label} failed after retry attempts.`,
+    503
   );
 
-  const raw = await response.text();
-
-  let data;
-
-  try {
-
-    data = raw ? JSON.parse(raw) : {};
-
-  } catch {
-
-    throw createError(
-      label + ": Invalid JSON response.",
-      502
-    );
-
-  }
-
-  if (!response.ok) {
-
-    const error = createError(
-      data.error?.message ||
-      data.error ||
-      data.message ||
-      `${label} failed.`,
-      response.status === 429 ? 503 : 502
-    );
-
-    error.upstreamStatus = response.status;
-
-    throw error;
-
-  }
-
-  return data;
-
 }
+
+
+  
 
 
 // =====================================
@@ -441,9 +526,15 @@ async function openAIJson(
 
     "Gemini API",
 
-    GEMINI_TIMEOUT
+GEMINI_TIMEOUT,
 
-  );
+{
+  attempts: 4,
+  initialDelayMs: 2000,
+  maxDelayMs: 8000
+}
+
+);
 
 
   // Extract model output
