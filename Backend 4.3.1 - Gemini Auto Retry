@@ -1,1 +1,2464 @@
 
+/** 
+ * SHORTSMAKER AI PRO GLOBAL
+ * BACKEND SERVER 4.3
+ * Node.js / Railway
+ */
+
+"use strict";
+
+const http = require("node:http");
+const { URL } = require("node:url");
+
+// =====================================
+// CONFIGURATION
+// =====================================
+
+const PORT = Number(process.env.PORT || 3000);
+
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
+const PIXABAY_API_KEY = process.env.PIXABAY_API_KEY;
+
+const GEMINI_MODEL =
+  process.env.GEMINI_MODEL || "gemini-3.8-flash";
+
+const GEMINI_TIMEOUT = 60000;
+
+const MAX_BODY_SIZE = 2 * 1024 * 1024;
+
+const RATE_LIMIT_WINDOW = 60000;
+const RATE_LIMIT_MAX = 20;
+
+const rateLimitStore = new Map();
+
+const ALLOWED_ORIGINS = new Set(
+  (
+    process.env.ALLOWED_ORIGINS ||
+    "https://bigrickking.github.io,http://localhost:5500,http://127.0.0.1:5500"
+  )
+    .split(",")
+    .map(x => x.trim())
+    .filter(Boolean)
+);
+
+
+// =====================================
+// JSON RESPONSE
+// =====================================
+
+function sendJSON(res, status, data) {
+
+  if (res.headersSent) return;
+
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store"
+  });
+
+  res.end(JSON.stringify(data));
+
+}
+
+
+function createError(message, statusCode = 500) {
+
+  const error = new Error(message);
+
+  error.statusCode = statusCode;
+
+  return error;
+
+}
+
+
+// =====================================
+// CORS SECURITY
+// =====================================
+
+function applyCORS(req, res) {
+
+  const origin = req.headers.origin;
+
+  res.setHeader("Vary", "Origin");
+
+  res.setHeader(
+    "Access-Control-Allow-Methods",
+    "GET, POST, OPTIONS"
+  );
+
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, Authorization"
+  );
+
+  res.setHeader(
+    "Access-Control-Max-Age",
+    "86400"
+  );
+
+  if (!origin) return true;
+
+  if (
+    ALLOWED_ORIGINS.has("*") ||
+    ALLOWED_ORIGINS.has(origin) ||
+    (
+      origin === "null" &&
+      process.env.ALLOW_NULL_ORIGIN === "true"
+    )
+  ) {
+
+    res.setHeader(
+      "Access-Control-Allow-Origin",
+      origin
+    );
+
+    return true;
+
+  }
+
+  return false;
+
+}
+
+
+// =====================================
+// RATE LIMIT
+// =====================================
+
+function checkRateLimit(req, res) {
+
+  const forwarded = req.headers["x-forwarded-for"];
+
+  const ip = (
+    forwarded
+      ? String(forwarded).split(",")[0].trim()
+      : req.socket.remoteAddress || "unknown"
+  );
+
+  const now = Date.now();
+
+  let record = rateLimitStore.get(ip);
+
+  if (
+    !record ||
+    now - record.start > RATE_LIMIT_WINDOW
+  ) {
+
+    record = {
+      start: now,
+      count: 0
+    };
+
+  }
+
+  if (record.count >= RATE_LIMIT_MAX) {
+
+    const retryAfter = Math.ceil(
+      (record.start + RATE_LIMIT_WINDOW - now) / 1000
+    );
+
+    res.setHeader("Retry-After", retryAfter);
+
+    sendJSON(res, 429, {
+
+      success: false,
+
+      error: "API request limit exceeded.",
+
+      retryAfter
+
+    });
+
+    return false;
+
+  }
+
+  record.count++;
+
+  rateLimitStore.set(ip, record);
+
+  return true;
+
+}
+
+
+// =====================================
+// REQUEST BODY
+// =====================================
+
+function readJSON(req) {
+
+  return new Promise((resolve, reject) => {
+
+    let chunks = [];
+    let size = 0;
+    let settled = false;
+
+    req.on("data", chunk => {
+
+      if (settled) return;
+
+      size += chunk.length;
+
+      if (size > MAX_BODY_SIZE) {
+
+        settled = true;
+
+        const error = createError(
+          "Request body too large.",
+          413
+        );
+
+        reject(error);
+
+        req.resume();
+
+        return;
+
+      }
+
+      chunks.push(chunk);
+
+    });
+
+    req.on("end", () => {
+
+      if (settled) return;
+
+      settled = true;
+
+      const raw = Buffer.concat(chunks).toString("utf8").trim();
+
+      if (!raw) {
+
+        resolve({});
+
+        return;
+
+      }
+
+      try {
+
+        const data = JSON.parse(raw);
+
+        if (
+          !data ||
+          typeof data !== "object" ||
+          Array.isArray(data)
+        ) {
+
+          throw new Error();
+
+        }
+
+        resolve(data);
+
+      } catch {
+
+        reject(
+          createError("Invalid JSON request.", 400)
+        );
+
+      }
+
+    });
+
+    req.on("error", error => {
+
+      if (!settled) {
+
+        settled = true;
+
+        reject(error);
+
+      }
+
+    });
+
+  });
+
+}
+
+
+// =====================================
+// EXTERNAL API FETCH
+// =====================================
+
+async function fetchWithTimeout(
+  url,
+  options = {},
+  timeout = 20000
+) {
+
+  const controller = new AbortController();
+
+  const timer = setTimeout(
+    () => controller.abort(),
+    timeout
+  );
+
+  try {
+
+    return await fetch(url, {
+
+      ...options,
+
+      signal: controller.signal
+
+    });
+
+  } catch (error) {
+
+    if (error.name === "AbortError") {
+
+      throw createError(
+        "External API request timed out.",
+        504
+      );
+
+    }
+
+    throw error;
+
+  } finally {
+
+    clearTimeout(timer);
+
+  }
+
+}
+
+function waitForRetry(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function fetchJSON(
+  url,
+  options = {},
+  label = "External API",
+  timeout = 20000,
+  retryOptions = null
+) {
+
+  const retryableStatuses = [
+    408, 429, 500, 502, 503, 504
+  ];
+
+  const maxAttempts = retryOptions
+    ? Math.max(
+        1,
+        Math.min(5, Number(retryOptions.attempts) || 4)
+      )
+    : 1;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+
+    try {
+
+      const response = await fetchWithTimeout(
+        url,
+        options,
+        timeout
+      );
+
+      const raw = await response.text();
+
+      let data;
+
+      try {
+        data = raw ? JSON.parse(raw) : {};
+      } catch {
+        throw createError(
+          label + ": Invalid JSON response.",
+          502
+        );
+      }
+
+      if (!response.ok) {
+
+        const retryable =
+          retryableStatuses.includes(response.status);
+
+        const error = createError(
+          data.error?.message ||
+          data.error ||
+          data.message ||
+          `${label} failed.`,
+          retryable ? 503 : 502
+        );
+
+        error.upstreamStatus = response.status;
+        error.retryable = retryable;
+
+        const retryAfter = Number(
+          response.headers.get("retry-after")
+        );
+
+        if (Number.isFinite(retryAfter) && retryAfter > 0) {
+          error.retryAfterMs = retryAfter * 1000;
+        }
+
+        throw error;
+      }
+
+      return data;
+
+    } catch (error) {
+
+      const retryable =
+        error.retryable === true ||
+        error.statusCode === 504 ||
+        error.name === "TypeError";
+
+      if (
+        !retryOptions ||
+        !retryable ||
+        attempt >= maxAttempts
+      ) {
+
+        error.retryAttempts = attempt;
+        throw error;
+
+      }
+
+      const initialDelay =
+        Number(retryOptions.initialDelayMs) || 2000;
+
+      const maxDelay =
+        Number(retryOptions.maxDelayMs) || 8000;
+
+      const backoff = Math.min(
+        maxDelay,
+        initialDelay * Math.pow(2, attempt - 1)
+      );
+
+      const jitter = Math.floor(Math.random() * 500);
+
+      const delay = Math.min(
+        15000,
+        Math.max(
+          backoff + jitter,
+          error.retryAfterMs || 0
+        )
+      );
+
+      console.warn(
+        `[${label}] Retry ${attempt}/${maxAttempts - 1}`,
+        `Waiting ${delay}ms:`,
+        error.message
+      );
+
+      await waitForRetry(delay);
+
+    }
+
+  }
+
+  throw createError(
+    `${label} failed after retry attempts.`,
+    503
+  );
+
+}
+
+
+  
+
+
+// =====================================
+// GEMINI JSON ENGINE
+// =====================================
+
+async function openAIJson(
+  systemPrompt,
+  userData,
+  schema
+) {
+
+  if (!GEMINI_API_KEY) {
+
+    throw createError(
+      "GEMINI_API_KEY is missing in Railway Variables.",
+      503
+    );
+
+  }
+
+  const result = await fetchJSON(
+
+    "https://generativelanguage.googleapis.com/v1beta/interactions",
+
+    {
+
+      method: "POST",
+
+      headers: {
+
+        "Content-Type": "application/json",
+
+        "x-goog-api-key": GEMINI_API_KEY
+
+      },
+
+      body: JSON.stringify({
+
+        model: GEMINI_MODEL,
+
+        system_instruction: systemPrompt,
+
+        input: JSON.stringify(userData),
+
+        store: false,
+
+        response_format: {
+
+          type: "text",
+
+          mime_type: "application/json",
+
+          schema
+
+        }
+
+      })
+
+    },
+
+    "Gemini API",
+
+GEMINI_TIMEOUT,
+
+{
+  attempts: 4,
+  initialDelayMs: 2000,
+  maxDelayMs: 8000
+}
+
+);
+
+
+  // Extract model output
+
+  let content = result.output_text || "";
+
+  if (!content) {
+
+    content = (result.steps || [])
+
+      .filter(step => step.type === "model_output")
+
+      .flatMap(step => step.content || [])
+
+      .filter(part => part.type === "text")
+
+      .map(part => part.text || "")
+
+      .join("");
+
+  }
+
+  content = String(content).trim();
+
+  if (!content) {
+
+    throw createError(
+      "Gemini returned an empty response.",
+      502
+    );
+
+  }
+
+  // Remove Markdown fences
+
+  content = content
+
+    .replace(/^```(?:json)?\s*/i, "")
+
+    .replace(/\s*```$/, "")
+
+    .trim();
+
+
+  // Validate JSON
+
+  try {
+
+    const parsed = JSON.parse(content);
+
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed)
+    ) {
+
+      throw new Error();
+
+    }
+
+    return parsed;
+
+  } catch {
+
+    throw createError(
+      "Gemini returned invalid JSON.",
+      502
+    );
+
+  }
+
+}
+
+
+// =====================================
+// VIDEO JSON SCHEMA
+// =====================================
+
+const VIDEO_SCHEMA = {
+
+  type: "object",
+
+  properties: {
+
+    title: { type: "string" },
+
+    hook: { type: "string" },
+
+    description: { type: "string" },
+
+    narration: { type: "string" },
+
+    scenes: {
+
+      type: "array",
+
+      items: {
+
+        type: "object",
+
+        properties: {
+
+          scene: { type: "integer" },
+
+          duration: { type: "number" },
+
+          visual: { type: "string" },
+
+          narration: { type: "string" },
+
+          subtitle: { type: "string" },
+
+          searchKeywords: { type: "string" }
+
+        },
+
+        required: [
+
+          "scene",
+          "duration",
+          "visual",
+          "narration",
+          "subtitle",
+          "searchKeywords"
+
+        ]
+
+      }
+
+    },
+
+    captions: {
+
+      type: "array",
+
+      items: { type: "string" }
+
+    },
+
+    hashtags: {
+
+      type: "array",
+
+      items: { type: "string" }
+
+    },
+
+    language: { type: "string" },
+
+    platform: { type: "string" }
+
+  },
+
+  required: [
+
+    "title",
+    "hook",
+    "description",
+    "narration",
+    "scenes",
+    "captions",
+    "hashtags",
+    "language",
+    "platform"
+
+  ]
+
+};
+
+
+// =====================================
+// AI VIDEO GENERATOR
+// =====================================
+
+async function generateVideo(body) {
+
+  const topic = String(
+    body.topic ||
+    body.prompt ||
+    body.subject ||
+    ""
+  ).trim();
+
+  if (!topic) {
+
+    throw createError(
+      "영상 주제를 입력하세요.",
+      400
+    );
+
+  }
+
+  const language = String(
+    body.language || "ko"
+  );
+
+  const rawDuration = Number(
+    body.duration ?? body.length ?? 60
+  );
+
+  const duration = Number.isFinite(rawDuration)
+
+    ? Math.min(180, Math.max(5, rawDuration))
+
+    : 60;
+
+  const style = String(
+    body.style || "viral"
+  );
+
+  const platform = String(
+    body.platform || "YouTube Shorts"
+  );
+
+
+  const systemPrompt = `
+
+You are SHORTSMAKER AI PRO GLOBAL.
+
+Create original professional short-form video scripts.
+
+IMPORTANT REQUIREMENTS:
+
+1. Create a powerful opening hook.
+2. Write original narration.
+3. Divide content into multiple scenes.
+4. Create subtitles for each scene.
+5. Provide detailed visual descriptions.
+6. Provide Pixabay footage search keywords.
+7. Create relevant hashtags.
+8. Optimize for short-form video platforms.
+9. Never copy copyrighted videos.
+10. Use the requested language for ALL content.
+11. Match the requested duration.
+12. Create an engaging ending.
+13. Return valid JSON only.
+14. Make every scene useful for actual video production.
+
+`;
+
+  const generated = await openAIJson(
+
+    systemPrompt,
+
+    {
+
+      topic,
+
+      language,
+
+      duration,
+
+      style,
+
+      platform
+
+    },
+
+    VIDEO_SCHEMA
+
+  );
+
+
+  if (
+    !Array.isArray(generated.scenes) ||
+    generated.scenes.length === 0
+  ) {
+
+    throw createError(
+      "AI returned no video scenes.",
+      502
+    );
+
+  }
+
+
+  const sceneDetails = generated.scenes
+
+    .slice(0, 30)
+
+    .map((scene, index) => {
+
+      if (typeof scene === "string") {
+
+        return {
+
+          scene: index + 1,
+
+          narration: scene,
+
+          subtitle: scene,
+
+          visual: "",
+
+          duration: 5,
+
+          searchKeywords: ""
+
+        };
+
+      }
+
+      return {
+
+        scene: Number(scene.scene) || index + 1,
+
+        duration: Number(scene.duration) || 5,
+
+        visual: String(scene.visual || ""),
+
+        narration: String(scene.narration || ""),
+
+        subtitle: String(scene.subtitle || ""),
+
+        searchKeywords: String(
+          scene.searchKeywords || ""
+        )
+
+      };
+
+    });
+
+
+  // Frontend compatible narration array
+
+  const scenes = sceneDetails.map(scene =>
+
+    scene.narration ||
+
+    scene.subtitle ||
+
+    scene.visual ||
+
+    ""
+
+  );
+
+
+  return {
+
+    ...generated,
+
+    scenes,
+
+    sceneDetails,
+
+    duration,
+
+    language,
+
+    platform
+
+  };
+
+}
+
+
+// =====================================
+// BLOG JSON SCHEMA
+// =====================================
+
+const BLOG_SCHEMA = {
+
+  type: "object",
+
+  properties: {
+
+    title: { type: "string" },
+
+    subtitle: { type: "string" },
+
+    content: { type: "string" },
+
+    summary: { type: "string" },
+
+    tags: {
+
+      type: "array",
+
+      items: { type: "string" }
+
+    },
+
+    metaDescription: { type: "string" }
+
+  },
+
+  required: [
+
+    "title",
+
+    "subtitle",
+
+    "content",
+
+    "summary",
+
+    "tags",
+
+    "metaDescription"
+
+  ]
+
+};
+
+
+// =====================================
+// AI BLOG GENERATOR
+// =====================================
+
+async function generateBlog(body) {
+
+  const topic = String(
+    body.topic || body.prompt || ""
+  ).trim();
+
+  if (!topic) {
+
+    throw createError(
+      "블로그 주제를 입력하세요.",
+      400
+    );
+
+  }
+
+  const language = String(
+    body.language || "ko"
+  );
+
+  const systemPrompt = `
+
+You are SHORTSMAKER AI PRO GLOBAL BLOG ENGINE.
+
+Create professional original SEO-friendly blog content.
+
+Requirements:
+
+1. Write a compelling title.
+2. Create a subtitle.
+3. Write detailed original content.
+4. Organize the article with clear sections.
+5. Include a useful summary.
+6. Create relevant SEO tags.
+7. Create a meta description.
+8. Use the requested language.
+9. Return valid JSON only.
+
+`;
+
+  return await openAIJson(
+
+    systemPrompt,
+
+    {
+
+      topic,
+
+      language
+
+    },
+
+    BLOG_SCHEMA
+
+  );
+
+}
+
+
+// =====================================
+// GLOBAL TREND AI 4.1
+// UNIFIED YOUTUBE SEARCH ENGINE
+// =====================================
+
+function parseYouTubeDuration(duration) {
+
+  const match = String(duration || "").match(
+
+    /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/i
+
+  );
+
+  if (!match) return null;
+
+  return (
+
+    Number(match[1] || 0) * 3600 +
+
+    Number(match[2] || 0) * 60 +
+
+    Number(match[3] || 0)
+
+  );
+
+}
+
+
+function formatDuration(seconds) {
+
+  if (seconds === null) return "Unknown";
+
+  const h = Math.floor(seconds / 3600);
+
+  const m = Math.floor((seconds % 3600) / 60);
+
+  const s = Math.floor(seconds % 60);
+
+  return h > 0
+
+    ? `${h}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`
+
+    : `${m}:${String(s).padStart(2,"0")}`;
+
+
+}
+
+// =====================================
+// GLOBAL TREND AI 4.3
+// MULTI-QUERY GLOBAL SEARCH
+// =====================================
+
+async function searchTrends(body) {
+
+  const topic = String(
+    body.topic || ""
+  ).trim();
+
+  if (!topic) {
+    throw createError(
+      "검색 주제를 입력하세요.",
+      400
+    );
+  }
+
+  if (!YOUTUBE_API_KEY) {
+    throw createError(
+      "YOUTUBE_API_KEY가 없습니다.",
+      503
+    );
+  }
+
+  const requestedPlatform = String(
+    body.platform || "YouTube"
+  ).trim();
+
+  const platformKey =
+    requestedPlatform.toLowerCase();
+
+  if (
+    platformKey !== "youtube" &&
+    platformKey !== "global all platforms"
+  ) {
+    throw createError(
+      "현재 YouTube 검색만 지원합니다.",
+      501
+    );
+  }
+
+  const parsedViews = Number(body.minViews);
+
+  const minViews = Number.isFinite(parsedViews)
+    ? Math.max(0, parsedViews)
+    : 100000;
+
+  const parsedMax = Number(body.maxResults);
+
+  const maxResults = Number.isFinite(parsedMax)
+    ? Math.min(50, Math.max(1, Math.floor(parsedMax)))
+    : 50;
+
+  const MAX_SHORT_SECONDS = 180;
+  const MAX_CANDIDATES = 200;
+
+
+  // =====================================
+  // 1. GLOBAL QUERY EXPANSION
+  // =====================================
+
+  const scenicTopic =
+    /(경치|풍경|절경|비경|자연|명소|여행|scenery|scenic|landscape|beautiful place|natural wonder|travel)/i
+      .test(topic);
+
+  let queries;
+
+  if (scenicTopic) {
+
+    queries = [
+
+      topic,
+
+      "most beautiful places in the world",
+
+      "world's best scenery",
+
+      "natural wonders of the world"
+
+    ];
+
+  } else {
+
+    queries = [
+
+      topic,
+
+      `${topic} TOP 10`,
+
+      `${topic} shorts`,
+
+      `${topic} best`
+
+    ];
+
+  }
+
+  queries = [...new Set(
+    queries.map(q => q.trim().slice(0, 100))
+  )].slice(0, 4);
+
+
+  // =====================================
+  // 2. MULTI YOUTUBE SEARCH
+  // =====================================
+
+  const videoQueryMap = new Map();
+
+  let totalSearchResults = 0;
+
+  const queryErrors = [];
+
+  const nextPageTokens = [];
+
+  for (const query of queries) {
+
+    const searchURL = new URL(
+      "https://www.googleapis.com/youtube/v3/search"
+    );
+
+    const params = {
+
+      part: "snippet",
+
+      q: query,
+
+      type: "video",
+
+      order: "viewCount",
+
+      videoDuration: "short",
+
+      maxResults: String(maxResults),
+
+      safeSearch: "moderate",
+
+      key: YOUTUBE_API_KEY
+
+    };
+
+    Object.entries(params).forEach(
+      ([key, value]) => {
+        searchURL.searchParams.set(key, value);
+      }
+    );
+
+    try {
+
+      const searchData = await fetchJSON(
+        searchURL,
+        {},
+        "YouTube Search"
+      );
+
+      totalSearchResults += Number(
+        searchData.pageInfo?.totalResults || 0
+      );
+
+      if (searchData.nextPageToken) {
+        nextPageTokens.push({
+          query,
+          token: searchData.nextPageToken
+        });
+      }
+
+      for (const item of searchData.items || []) {
+
+        const videoId = item.id?.videoId;
+
+        if (!videoId) continue;
+
+        if (!videoQueryMap.has(videoId)) {
+          videoQueryMap.set(videoId, []);
+        }
+
+        videoQueryMap.get(videoId).push(query);
+
+      }
+
+    } catch (error) {
+
+      queryErrors.push({
+        query,
+        error: error.message
+      });
+
+    }
+
+  }
+
+
+  // =====================================
+  // 3. UNIQUE VIDEO IDS
+  // =====================================
+
+  const videoIds = [
+    ...videoQueryMap.keys()
+  ].slice(0, MAX_CANDIDATES);
+
+
+  if (!videoIds.length) {
+
+    if (queryErrors.length === queries.length) {
+
+      throw createError(
+        "모든 YouTube 검색 요청이 실패했습니다: " +
+        queryErrors[0].error,
+        502
+      );
+
+    }
+
+    return {
+
+      success: true,
+
+      version: "4.3",
+
+      engine: "GLOBAL TREND AI",
+
+      topic,
+
+      minViews,
+
+      searchedCount: 0,
+
+      total: 0,
+
+      results: [],
+
+      videos: [],
+
+      candidateVideos: [],
+
+      diagnostics: {
+
+        searchResults: totalSearchResults,
+
+        returnedVideos: 0,
+
+        detailsReturned: 0,
+
+        eligibleVideos: 0,
+
+        message: "검색 결과가 없습니다."
+
+      }
+
+    };
+
+  }
+
+
+  // =====================================
+  // 4. FETCH VIDEO DETAILS
+  // =====================================
+
+  const detailItems = [];
+
+  const detailErrors = [];
+
+  // YouTube videos.list supports
+  // up to 50 video IDs per request.
+
+  for (
+    let i = 0;
+    i < videoIds.length;
+    i += 50
+  ) {
+
+    const batch = videoIds.slice(
+      i,
+      i + 50
+    );
+
+    const detailsURL = new URL(
+      "https://www.googleapis.com/youtube/v3/videos"
+    );
+
+    detailsURL.searchParams.set(
+      "part",
+      "snippet,statistics,contentDetails"
+    );
+
+    detailsURL.searchParams.set(
+      "id",
+      batch.join(",")
+    );
+
+    detailsURL.searchParams.set(
+      "key",
+      YOUTUBE_API_KEY
+    );
+
+    try {
+
+      const detailsData = await fetchJSON(
+        detailsURL,
+        {},
+        "YouTube Statistics"
+      );
+
+      detailItems.push(
+        ...(detailsData.items || [])
+      );
+
+    } catch (error) {
+
+      detailErrors.push(error.message);
+
+    }
+
+  }
+
+
+  // =====================================
+  // 5. RELEVANCE ANALYSIS
+  // =====================================
+
+  const stopWords = new Set([
+
+    "세계",
+    "10대",
+    "top",
+    "the",
+    "and",
+    "for",
+    "with",
+    "world",
+    "worlds",
+    "best",
+    "most",
+    "shorts",
+    "video"
+
+  ]);
+
+  const topicTokens = (
+    topic.toLowerCase().match(
+      /[가-힣]{2,}|[a-z0-9]{3,}/g
+    ) || []
+  ).filter(word => !stopWords.has(word));
+
+
+  const scenicKeywords = [
+
+    "경치",
+    "풍경",
+    "절경",
+    "비경",
+    "아름다운 장소",
+    "아름다운 풍경",
+    "scenic",
+    "scenery",
+    "landscape",
+    "beautiful places",
+    "natural wonders",
+    "travel destination"
+
+  ];
+
+
+  function calculateRelevance(title, description) {
+
+    const t = title.toLowerCase();
+
+    const d = description.toLowerCase();
+
+    let score = 0;
+
+    const matchedKeywords = [];
+
+    for (const word of topicTokens) {
+
+      if (t.includes(word)) {
+
+        score += 3;
+
+        matchedKeywords.push(word);
+
+      } else if (d.includes(word)) {
+
+        score += 1;
+
+        matchedKeywords.push(word);
+
+      }
+
+    }
+
+    if (scenicTopic) {
+
+      for (const word of scenicKeywords) {
+
+        if (
+          t.includes(word) ||
+          d.includes(word)
+        ) {
+
+          score += t.includes(word) ? 3 : 1;
+
+          matchedKeywords.push(word);
+
+        }
+
+      }
+
+      const negativeKeywords = [
+
+        "크레인",
+        "사고",
+        "소년",
+        "구조",
+        "뉴스"
+
+      ];
+
+      for (const word of negativeKeywords) {
+
+        if (
+          t.includes(word) ||
+          d.includes(word)
+        ) {
+
+          score -= 2;
+
+        }
+
+      }
+
+    }
+
+    score = Math.max(0, score);
+
+    return {
+
+      relevanceScore: score,
+
+      relevanceKeywords: [
+        ...new Set(matchedKeywords)
+      ],
+
+      relevant: score >= (
+        scenicTopic ? 2 : 1
+      )
+
+    };
+
+  }
+
+
+  // =====================================
+  // 6. ANALYZE VIDEO STATISTICS
+  // =====================================
+
+  const allVideos = detailItems.map(video => {
+
+    const duration =
+      video.contentDetails?.duration || "";
+
+    const durationSeconds =
+      parseYouTubeDuration(duration);
+
+    const views = Number(
+      video.statistics?.viewCount || 0
+    );
+
+    const likes = Number(
+      video.statistics?.likeCount || 0
+    );
+
+    const comments = Number(
+      video.statistics?.commentCount || 0
+    );
+
+    const publishedAt =
+      video.snippet?.publishedAt || "";
+
+    const publishedTime =
+      Date.parse(publishedAt);
+
+    const daysSincePublished =
+      Number.isFinite(publishedTime)
+        ? Math.max(
+            1,
+            (Date.now() - publishedTime) /
+            86400000
+          )
+        : null;
+
+    const averageViewsPerDay =
+      daysSincePublished
+        ? Number(
+            (views / daysSincePublished).toFixed(2)
+          )
+        : 0;
+
+    const likeRate = views > 0
+      ? Number(
+          (likes / views * 100).toFixed(2)
+        )
+      : 0;
+
+    const commentRate = views > 0
+      ? Number(
+          (comments / views * 100).toFixed(3)
+        )
+      : 0;
+
+    const engagementRate = views > 0
+      ? Number(
+          (
+            (likes + comments) /
+            views * 100
+          ).toFixed(2)
+        )
+      : 0;
+
+    const shortFormCandidate =
+      durationSeconds !== null &&
+      durationSeconds > 0 &&
+      durationSeconds <= MAX_SHORT_SECONDS;
+
+    const title =
+      video.snippet?.title || "";
+
+    const description =
+      video.snippet?.description || "";
+
+    const relevance = calculateRelevance(
+      title,
+      description
+    );
+
+    const filterReasons = [];
+
+    if (views < minViews) {
+      filterReasons.push(
+        "조회수 기준 미달"
+      );
+    }
+
+    if (!shortFormCandidate) {
+
+      filterReasons.push(
+        "숏폼 길이 기준 미달"
+      );
+
+    }
+
+    if (!relevance.relevant) {
+
+      filterReasons.push(
+        "주제 관련성 낮음"
+      );
+
+    }
+
+    return {
+
+      videoId: video.id,
+
+      title,
+
+      description,
+
+      channel:
+        video.snippet?.channelTitle || "",
+
+      publishedAt,
+
+      views,
+
+      likes,
+
+      comments,
+
+      duration,
+
+      durationSeconds,
+
+      durationLabel:
+        formatDuration(durationSeconds),
+
+      thumbnail:
+        video.snippet?.thumbnails?.high?.url ||
+        video.snippet?.thumbnails?.medium?.url ||
+        "",
+
+      url:
+        `https://www.youtube.com/watch?v=${video.id}`,
+
+      daysSincePublished:
+        daysSincePublished
+          ? Number(daysSincePublished.toFixed(1))
+          : null,
+
+      averageViewsPerDay,
+
+      likeRate,
+
+      commentRate,
+
+      engagementRate,
+
+      shortFormCandidate,
+
+      relevanceScore:
+        relevance.relevanceScore,
+
+      relevanceKeywords:
+        relevance.relevanceKeywords,
+
+      relevant:
+        relevance.relevant,
+
+      matchedQueries:
+        videoQueryMap.get(video.id) || [],
+
+      filterReasons,
+
+      eligible:
+        views >= minViews &&
+        shortFormCandidate &&
+        relevance.relevant
+
+    };
+
+  });
+
+
+  // =====================================
+  // 7. FINAL FILTER
+  // =====================================
+
+  const results = allVideos
+
+    .filter(video => video.eligible)
+
+    .sort((a, b) => b.views - a.views);
+
+
+  const shortCandidates = allVideos
+
+    .filter(video => video.shortFormCandidate)
+
+    .sort((a, b) => {
+
+      if (
+        b.relevanceScore !== a.relevanceScore
+      ) {
+
+        return b.relevanceScore -
+          a.relevanceScore;
+
+      }
+
+      return b.views - a.views;
+
+    });
+
+
+  const diagnosticCandidates = allVideos
+
+    .slice()
+
+    .sort((a, b) => {
+
+      if (
+        b.relevanceScore !== a.relevanceScore
+      ) {
+
+        return b.relevanceScore -
+          a.relevanceScore;
+
+      }
+
+      return b.views - a.views;
+
+    })
+
+    .slice(0, 20);
+
+
+  // =====================================
+  // 8. DIAGNOSTICS
+  // =====================================
+
+  const belowMinViews =
+    allVideos.filter(
+      v => v.views < minViews
+    ).length;
+
+  const overDuration =
+    allVideos.filter(
+      v =>
+        v.durationSeconds !== null &&
+        v.durationSeconds > MAX_SHORT_SECONDS
+    ).length;
+
+  const unknownDuration =
+    allVideos.filter(
+      v =>
+        v.durationSeconds === null ||
+        v.durationSeconds <= 0
+    ).length;
+
+  const eligibleDuration =
+    shortCandidates.length;
+
+  const lowRelevance =
+    allVideos.filter(
+      v => !v.relevant
+    ).length;
+
+  let diagnosticMessage =
+    "GLOBAL TREND AI 4.3 검색 및 분석 완료";
+
+  if (results.length === 0) {
+
+    if (allVideos.length === 0) {
+
+      diagnosticMessage =
+        "영상 상세 데이터를 가져오지 못했습니다.";
+
+    } else if (eligibleDuration === 0) {
+
+      diagnosticMessage =
+        "180초 이하 영상이 없습니다.";
+
+    } else if (belowMinViews > 0) {
+
+      diagnosticMessage =
+        "조회수 100,000 기준을 통과한 영상이 없습니다.";
+
+    } else if (lowRelevance > 0) {
+
+      diagnosticMessage =
+        "주제 관련성이 높은 영상이 없습니다.";
+
+    }
+
+  }
+
+
+  // =====================================
+  // 9. FINAL RESPONSE
+  // =====================================
+
+  return {
+
+    success: true,
+
+    version: "4.3",
+
+    engine: "GLOBAL TREND AI",
+
+    platform: "YouTube",
+
+    requestedPlatform,
+
+    topic,
+
+    queries,
+
+    minViews,
+
+    maxDurationSeconds:
+      MAX_SHORT_SECONDS,
+
+    searchedCount:
+      videoIds.length,
+
+    detailsReturnedCount:
+      allVideos.length,
+
+    total:
+      results.length,
+
+    totalResults:
+      results.length,
+
+    results,
+
+    videos: results,
+
+    candidateVideos:
+      diagnosticCandidates,
+
+    shortCandidates:
+      shortCandidates.slice(0, 50),
+
+    diagnostics: {
+
+      searchResults:
+        totalSearchResults,
+
+      returnedVideos:
+        videoIds.length,
+
+      detailsReturned:
+        allVideos.length,
+
+      belowMinViews,
+
+      overMaxDuration:
+        overDuration,
+
+      unknownDuration,
+
+      eligibleDuration,
+
+      lowRelevance,
+
+      eligibleVideos:
+        results.length,
+
+      queryCount:
+        queries.length,
+
+      queryErrors,
+
+      detailErrors,
+
+      message:
+        diagnosticMessage
+
+    },
+
+    nextPageToken:
+      nextPageTokens[0]?.token || null,
+
+    nextPageTokens,
+
+    notice:
+      "최대 4개 검색어를 사용해 중복 제거 후 최대 200개 후보를 분석합니다. 일평균 조회수는 누적 조회수 기반 추정치입니다.",
+
+    message:
+      "GLOBAL TREND AI 4.3 SEARCH COMPLETE"
+
+  };
+
+}
+
+// =====================================
+// PIXABAY MEDIA SEARCH
+// =====================================
+
+async function searchPixabay(url) {
+
+  if (!PIXABAY_API_KEY) {
+
+    throw createError(
+      "PIXABAY_API_KEY is missing.",
+      503
+    );
+
+  }
+
+  const query = String(
+
+    url.searchParams.get("q") || "nature"
+
+  ).slice(0, 100);
+
+  const type = String(
+
+    url.searchParams.get("type") || "video"
+
+  ).toLowerCase();
+
+  if (!["video", "image"].includes(type)) {
+
+    throw createError(
+      "Invalid Pixabay media type.",
+      400
+    );
+
+  }
+
+  const page = Math.max(
+
+    1,
+
+    Number(url.searchParams.get("page") || 1)
+
+  );
+
+  const perPage = Math.min(
+
+    50,
+
+    Math.max(
+
+      3,
+
+      Number(url.searchParams.get("per_page") || 20)
+
+    )
+
+  );
+
+  const endpoint = type === "video"
+
+    ? "https://pixabay.com/api/videos/"
+
+    : "https://pixabay.com/api/";
+
+
+  const apiURL = new URL(endpoint);
+
+  apiURL.searchParams.set("key", PIXABAY_API_KEY);
+
+  apiURL.searchParams.set("q", query);
+
+  apiURL.searchParams.set("page", String(page));
+
+  apiURL.searchParams.set("per_page", String(perPage));
+
+  apiURL.searchParams.set("safesearch", "true");
+
+  if (type === "image") {
+
+    apiURL.searchParams.set("image_type", "photo");
+
+  }
+
+
+  const result = await fetchJSON(
+
+    apiURL,
+
+    {},
+
+    "Pixabay Search"
+
+  );
+
+
+  const items = (result.hits || []).map(item => {
+
+    if (type === "video") {
+
+      const videos = item.videos || {};
+
+      const selected =
+
+        videos.medium ||
+
+        videos.small ||
+
+        videos.large ||
+
+        videos.tiny ||
+
+        {};
+
+      return {
+
+        id: item.id,
+
+        type: "video",
+
+        tags: item.tags,
+
+        duration: item.duration,
+
+        previewUrl: selected.thumbnail || "",
+
+        mediaUrl: selected.url || "",
+
+        width: selected.width || 0,
+
+        height: selected.height || 0,
+
+        pageURL: item.pageURL,
+
+        user: item.user
+
+      };
+
+    }
+
+    return {
+
+      id: item.id,
+
+      type: "image",
+
+      tags: item.tags,
+
+      previewUrl:
+        item.webformatURL || item.previewURL,
+
+      mediaUrl:
+        item.largeImageURL || item.webformatURL,
+
+      width: item.imageWidth,
+
+      height: item.imageHeight,
+
+      pageURL: item.pageURL,
+
+      user: item.user
+
+    };
+
+  });
+
+
+  return {
+
+    success: true,
+
+    total: result.total || 0,
+
+    totalHits: result.totalHits || 0,
+
+    page,
+
+    results: items
+
+  };
+
+}
+
+
+// =====================================
+// MAIN SERVER
+// =====================================
+
+const server = http.createServer(
+
+  async (req, res) => {
+
+    try {
+
+      // CORS
+
+      if (!applyCORS(req, res)) {
+
+        sendJSON(res, 403, {
+
+          success: false,
+
+          error: "CORS origin not allowed."
+
+        });
+
+        return;
+
+      }
+
+
+      // OPTIONS
+
+      if (req.method === "OPTIONS") {
+
+        res.writeHead(204);
+
+        res.end();
+
+        return;
+
+      }
+
+
+      const url = new URL(
+
+        req.url,
+
+        `http://${req.headers.host || "localhost"}`
+
+      );
+
+      const path = url.pathname;
+
+
+      // =====================================
+      // HEALTH CHECK
+      // =====================================
+
+      if (
+
+        req.method === "GET" &&
+
+        (
+
+          path === "/health" ||
+
+          path === "/api/health"
+
+        )
+
+      ) {
+
+        sendJSON(res, 200, {
+
+          success: true,
+
+          status: "online",
+
+          service: "SHORTSMAKER AI PRO GLOBAL",
+
+          version: "4.3",
+
+          configured: {
+
+            gemini: Boolean(GEMINI_API_KEY),
+
+            youtube: Boolean(YOUTUBE_API_KEY),
+
+            pixabay: Boolean(PIXABAY_API_KEY)
+
+          },
+
+          timestamp: new Date().toISOString()
+
+        });
+
+        return;
+
+      }
+
+
+      // =====================================
+      // HOME
+      // =====================================
+
+      if (
+
+        req.method === "GET" &&
+
+        path === "/"
+
+      ) {
+
+        sendJSON(res, 200, {
+
+          success: true,
+
+          message: "SHORTSMAKER AI PRO GLOBAL SERVER",
+
+          version: "4.3",
+
+          health: "/health"
+
+        });
+
+        return;
+
+      }
+
+
+      // =====================================
+      // API RATE LIMIT
+      // =====================================
+
+      if (
+
+        path.startsWith("/api/") &&
+
+        path !== "/api/health"
+
+      ) {
+
+        if (!checkRateLimit(req, res)) return;
+
+      }
+
+
+      // =====================================
+      // AI VIDEO GENERATION
+      // =====================================
+
+      if (
+
+        req.method === "POST" &&
+
+        path === "/api/generate"
+
+      ) {
+
+        const body = await readJSON(req);
+
+        const result = await generateVideo(body);
+
+        sendJSON(res, 200, {
+
+          success: true,
+
+          ok: true,
+
+          data: result,
+
+          ...result
+
+        });
+
+        return;
+
+      }
+
+
+      // =====================================
+      // AI BLOG
+      // =====================================
+
+      if (
+
+        req.method === "POST" &&
+
+        path === "/api/blog"
+
+      ) {
+
+        const body = await readJSON(req);
+
+        const result = await generateBlog(body);
+
+        sendJSON(res, 200, {
+
+          success: true,
+
+          ok: true,
+
+          data: result,
+
+          ...result
+
+        });
+
+        return;
+
+      }
+
+
+      // =====================================
+      // GLOBAL TREND
+      // =====================================
+
+      if (
+
+        req.method === "POST" &&
+
+        path === "/api/trends"
+
+      ) {
+
+        const body = await readJSON(req);
+
+        const result = await searchTrends(body);
+
+        sendJSON(res, 200, {
+
+          success: true,
+
+          data: result
+
+        });
+
+        return;
+
+      }
+
+
+      // =====================================
+      // PIXABAY
+      // =====================================
+
+      if (
+
+        req.method === "GET" &&
+
+        (
+
+          path === "/api/pixabay" ||
+
+          path === "/api/media/search" ||
+
+          path === "/api/search-media"
+
+        )
+
+      ) {
+
+        const result = await searchPixabay(url);
+
+        sendJSON(res, 200, {
+
+          success: true,
+
+          data: result,
+
+          ...result
+
+        });
+
+        return;
+
+      }
+
+
+      // =====================================
+      // GLOBAL PUBLISHER
+      // =====================================
+
+      if (
+
+        req.method === "POST" &&
+
+        path === "/api/publish"
+
+      ) {
+
+        sendJSON(res, 501, {
+
+          success: false,
+
+          code: "PUBLISH_NOT_CONFIGURED",
+
+          error:
+            "실제 글로벌 게시 API가 아직 연결되지 않았습니다.",
+
+          message:
+            "플랫폼별 OAuth 인증과 공식 게시 API 연결이 필요합니다."
+
+        });
+
+        return;
+
+      }
+
+
+      // =====================================
+      // UNKNOWN ROUTE
+      // =====================================
+
+      sendJSON(res, 404, {
+
+        success: false,
+
+        error: "API endpoint not found.",
+
+        path
+
+      });
+
+
+    } catch (error) {
+
+      console.error(
+
+        "[SERVER 4.3 ERROR]",
+
+        error.message
+
+      );
+
+      sendJSON(
+
+        res,
+
+        error.statusCode || 500,
+
+        {
+
+          success: false,
+
+          error: error.message,
+
+          upstreamStatus:
+            error.upstreamStatus || undefined
+
+        }
+
+      );
+
+    }
+
+  }
+
+);
+
+
+// =====================================
+// SERVER START
+// =====================================
+
+server.listen(PORT, "0.0.0.0", () => {
+
+  console.log("==================================");
+
+  console.log("SHORTSMAKER AI PRO GLOBAL");
+
+  console.log("BACKEND VERSION 4.3");
+
+  console.log(`PORT: ${PORT}`);
+
+  console.log("SERVER STATUS: ONLINE");
+
+  console.log("GEMINI:", Boolean(GEMINI_API_KEY));
+
+  console.log("YOUTUBE:", Boolean(YOUTUBE_API_KEY));
+
+  console.log("PIXABAY:", Boolean(PIXABAY_API_KEY));
+
+  console.log("==================================");
+
+});
