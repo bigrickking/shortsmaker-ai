@@ -19,14 +19,65 @@ const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
 const PIXABAY_API_KEY = process.env.PIXABAY_API_KEY;
 
-const GEMINI_MODEL =
-  process.env.GEMINI_MODEL || "gemini-3.8-flash";
+// =====================================
+// GEMINI AI CONFIGURATION 4.4
+// =====================================
 
-// Optional fallback model
+function readEnvInt(name, fallback, min, max) {
+
+  const value = Number(process.env[name]);
+
+  if (!Number.isFinite(value)) {
+    return fallback;
+  }
+
+  return Math.min(
+    max,
+    Math.max(min, Math.floor(value))
+  );
+
+}
+
+
+// Primary Gemini Model
+
+const GEMINI_MODEL = String(
+  process.env.GEMINI_MODEL ||
+  "gemini-3.8-flash"
+).trim();
+
+
+// Automatic Fallback Model
+
+const fallbackRaw = String(
+  process.env.GEMINI_FALLBACK_MODEL ??
+  "gemini-3.5-flash-lite"
+).trim();
+
 const GEMINI_FALLBACK_MODEL =
-  String(process.env.GEMINI_FALLBACK_MODEL || "").trim();
+  /^(off|none|false)$/i.test(fallbackRaw)
+    ? ""
+    : fallbackRaw;
 
-const GEMINI_TIMEOUT = 60000;
+
+// Response Timeout
+
+const GEMINI_TIMEOUT = readEnvInt(
+  "GEMINI_TIMEOUT_MS",
+  45000,
+  15000,
+  90000
+);
+
+
+// Retry Attempts
+
+const GEMINI_RETRY_ATTEMPTS = readEnvInt(
+  "GEMINI_RETRY_ATTEMPTS",
+  2,
+  1,
+  3
+);
 
 const MAX_BODY_SIZE = 2 * 1024 * 1024;
 
@@ -283,138 +334,7 @@ function readJSON(req) {
 
 }
 
-
-// =====================================
-// EXTERNAL API FETCH
-// =====================================
-
-async function fetchWithTimeout(
-  url,
-  options = {},
-  timeout = 20000
-) {
-
-  const controller = new AbortController();
-
-  const timer = setTimeout(
-    () => controller.abort(),
-    timeout
-  );
-
-  try {
-
-    return await fetch(url, {
-
-      ...options,
-
-      signal: controller.signal
-
-    });
-
-  } catch (error) {
-
-    if (error.name === "AbortError") {
-
-      throw createError(
-        "External API request timed out.",
-        504
-      );
-
-    }
-
-    throw error;
-
-  } finally {
-
-    clearTimeout(timer);
-
-  }
-
-}
-
-function waitForRetry(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-async function fetchJSON(
-  url,
-  options = {},
-  label = "External API",
-  timeout = 20000,
-  retryOptions = null
-) {
-
-  const retryableStatuses = [
-    408, 429, 500, 502, 503, 504
-  ];
-
-  const maxAttempts = retryOptions
-    ? Math.max(
-        1,
-        Math.min(5, Number(retryOptions.attempts) || 4)
-      )
-    : 1;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-
-    try {
-
-      const response = await fetchWithTimeout(
-        url,
-        options,
-        timeout
-      );
-
-      const raw = await response.text();
-
-      let data;
-
-      try {
-        data = raw ? JSON.parse(raw) : {};
-      } catch {
-        throw createError(
-          label + ": Invalid JSON response.",
-          502
-        );
-      }
-
-      if (!response.ok) {
-
-        const retryable =
-          retryableStatuses.includes(response.status);
-
-        const error = createError(
-          data.error?.message ||
-          data.error ||
-          data.message ||
-          `${label} failed.`,
-          retryable ? 503 : 502
-        );
-
-        error.upstreamStatus = response.status;
-        error.retryable = retryable;
-
-        const retryAfter = Number(
-          response.headers.get("retry-after")
-        );
-
-        if (Number.isFinite(retryAfter) && retryAfter > 0) {
-          error.retryAfterMs = retryAfter * 1000;
-        }
-
-        throw error;
-      }
-
-      return data;
-
-    } catch (error) {
-
-      const retryable =
-        error.retryable === true ||
-        error.statusCode === 504 ||
-        error.name === "TypeError";
-
-      if (
+if (
         !retryOptions ||
         !retryable ||
         attempt >= maxAttempts
@@ -466,11 +386,262 @@ async function fetchJSON(
 }
 
 // =====================================
-// GEMINI AI ENGINE 4.3
-// AUTO FALLBACK MODEL
+// EXTERNAL API FETCH 4.4
+// TIMEOUT + RETRY + NETWORK PROTECTION
 // =====================================
 
-async function openAIJson(
+function waitForRetry(ms) {
+
+  return new Promise(resolve =>
+    setTimeout(resolve, ms)
+  );
+
+}
+
+
+async function fetchJSON(
+  url,
+  options = {},
+  label = "External API",
+  timeout = 20000,
+  retryOptions = null
+) {
+
+  const retryableStatuses = [
+    408,
+    429,
+    500,
+    502,
+    503,
+    504
+  ];
+
+  const maxAttempts = retryOptions
+    ? Math.max(
+        1,
+        Math.min(
+          3,
+          Math.floor(
+            Number(retryOptions.attempts) || 2
+          )
+        )
+      )
+    : 1;
+
+
+  for (
+    let attempt = 1;
+    attempt <= maxAttempts;
+    attempt++
+  ) {
+
+    const controller = new AbortController();
+
+    const timer = setTimeout(
+      () => controller.abort(),
+      timeout
+    );
+
+    let retryError = null;
+
+    try {
+
+      const response = await fetch(url, {
+
+        ...options,
+
+        signal: controller.signal
+
+      });
+
+
+      // Read body within timeout period
+
+      const raw = await response.text();
+
+      let data = {};
+
+      if (raw) {
+
+        try {
+
+          data = JSON.parse(raw);
+
+        } catch {
+
+          throw createError(
+            `${label}: Invalid JSON response.`,
+            502
+          );
+
+        }
+
+      }
+
+
+      // HTTP ERROR
+
+      if (!response.ok) {
+
+        const retryable =
+          retryableStatuses.includes(
+            response.status
+          );
+
+        const message =
+          typeof data.error === "string"
+            ? data.error
+            : data.error?.message ||
+              data.message ||
+              `${label} failed.`;
+
+        const error = createError(
+          message,
+          retryable ? 503 : 502
+        );
+
+        error.upstreamStatus = response.status;
+
+        error.retryable = retryable;
+
+
+        const retryAfter = Number(
+          response.headers.get("retry-after")
+        );
+
+        if (
+          Number.isFinite(retryAfter) &&
+          retryAfter > 0
+        ) {
+
+          error.retryAfterMs = Math.min(
+            15000,
+            retryAfter * 1000
+          );
+
+        }
+
+        throw error;
+
+      }
+
+
+      return data;
+
+
+    } catch (error) {
+
+      let normalized = error;
+
+
+      if (error.name === "AbortError") {
+
+        normalized = createError(
+          `${label} timed out after ${timeout}ms.`,
+          504
+        );
+
+        normalized.retryable = true;
+
+      } else if (
+        error.name === "TypeError" &&
+        !error.statusCode
+      ) {
+
+        normalized = createError(
+          `${label} network request failed.`,
+          502
+        );
+
+        normalized.retryable = true;
+
+      }
+
+
+      const canRetry =
+        normalized.retryable === true ||
+        normalized.statusCode === 504;
+
+
+      if (
+        !retryOptions ||
+        !canRetry ||
+        attempt >= maxAttempts
+      ) {
+
+        normalized.retryAttempts = attempt;
+
+        throw normalized;
+
+      }
+
+
+      retryError = normalized;
+
+
+    } finally {
+
+      clearTimeout(timer);
+
+    }
+
+
+    if (retryError) {
+
+      const initialDelay =
+        Number(retryOptions.initialDelayMs) ||
+        1200;
+
+      const maxDelay =
+        Number(retryOptions.maxDelayMs) ||
+        4000;
+
+      const backoff = Math.min(
+        maxDelay,
+        initialDelay *
+        Math.pow(2, attempt - 1)
+      );
+
+      const jitter = Math.floor(
+        Math.random() * 300
+      );
+
+      const delay = Math.min(
+        15000,
+        Math.max(
+          backoff + jitter,
+          retryError.retryAfterMs || 0
+        )
+      );
+
+
+      console.warn(
+        `[${label}] Retry ${attempt}/${maxAttempts - 1}`,
+        `Waiting ${delay}ms:`,
+        retryError.message
+      );
+
+
+      await waitForRetry(delay);
+
+    }
+
+  }
+
+
+  throw createError(
+    `${label} failed after retry attempts.`,
+    503
+  );
+
+}      
+
+// =====================================
+// GEMINI AI ENGINE 4.4
+// SMART MODEL FALLBACK
+// =====================================
+
+async function generateGeminiJSON(
   systemPrompt,
   userData,
   schema
@@ -485,7 +656,6 @@ async function openAIJson(
 
   }
 
-  // Primary + Fallback Models
 
   const models = [
     GEMINI_MODEL,
@@ -494,17 +664,24 @@ async function openAIJson(
     model && arr.indexOf(model) === index
   );
 
+
   let lastError = null;
 
-  for (let i = 0; i < models.length; i++) {
+
+  for (
+    let i = 0;
+    i < models.length;
+    i++
+  ) {
 
     const model = models[i];
 
     try {
 
       console.log(
-        `[GEMINI] Trying model: ${model}`
+        `[GEMINI 4.4] Trying model: ${model}`
       );
+
 
       const result = await fetchJSON(
 
@@ -532,6 +709,8 @@ async function openAIJson(
 
             store: false,
 
+            stream: false,
+
             response_format: {
 
               type: "text",
@@ -552,20 +731,47 @@ async function openAIJson(
 
         {
 
-          attempts: 4,
+          attempts:
+            i === 0
+              ? GEMINI_RETRY_ATTEMPTS
+              : 1,
 
-          initialDelayMs: 2000,
+          initialDelayMs: 1200,
 
-          maxDelayMs: 8000
+          maxDelayMs: 4000
 
         }
 
       );
 
 
-      // Extract model output
+      // CHECK INTERACTION STATUS
+
+      if (
+        result.status &&
+        result.status !== "completed"
+      ) {
+
+        const details = Array.isArray(result.errors)
+          ? result.errors.map(item =>
+              typeof item === "string"
+                ? item
+                : item?.message || JSON.stringify(item)
+            ).join("; ")
+          : "";
+
+        throw createError(
+          `Gemini interaction status: ${result.status}. ${details}`,
+          502
+        );
+
+      }
+
+
+      // EXTRACT MODEL OUTPUT
 
       let content = result.output_text || "";
+
 
       if (!content) {
 
@@ -576,7 +782,9 @@ async function openAIJson(
           )
 
           .flatMap(step =>
-            step.content || []
+            Array.isArray(step.content)
+              ? step.content
+              : []
           )
 
           .filter(part =>
@@ -605,7 +813,7 @@ async function openAIJson(
       }
 
 
-      // Remove Markdown fences
+      // REMOVE MARKDOWN
 
       content = content
 
@@ -616,9 +824,23 @@ async function openAIJson(
         .trim();
 
 
-      // Validate JSON
+      // VALIDATE JSON
 
-      const parsed = JSON.parse(content);
+      let parsed;
+
+      try {
+
+        parsed = JSON.parse(content);
+
+      } catch {
+
+        throw createError(
+          "Gemini returned invalid JSON.",
+          502
+        );
+
+      }
+
 
       if (
         !parsed ||
@@ -626,16 +848,18 @@ async function openAIJson(
         Array.isArray(parsed)
       ) {
 
-        throw new Error(
-          "Invalid Gemini JSON response."
+        throw createError(
+          "Gemini JSON structure is invalid.",
+          502
         );
 
       }
 
 
       console.log(
-        `[GEMINI] SUCCESS: ${model}`
+        `[GEMINI 4.4] SUCCESS: ${model}`
       );
+
 
       return parsed;
 
@@ -644,15 +868,31 @@ async function openAIJson(
 
       lastError = error;
 
+
       console.error(
-        `[GEMINI] Model failed: ${model}`,
+        `[GEMINI 4.4] Model failed: ${model}`,
         error.message
       );
+
+
+      // Authentication or request errors
+      // should not repeatedly call another model.
+
+      if (
+        [400, 401, 403].includes(
+          error.upstreamStatus
+        )
+      ) {
+
+        break;
+
+      }
+
 
       if (i < models.length - 1) {
 
         console.warn(
-          "[GEMINI] Switching to fallback model..."
+          "[GEMINI 4.4] Switching to fallback model..."
         );
 
       }
@@ -668,11 +908,6 @@ async function openAIJson(
   );
 
 }
-  
-
-
-
-
 
 
 // =====================================
@@ -841,7 +1076,7 @@ IMPORTANT REQUIREMENTS:
 
 `;
 
-  const generated = await openAIJson(
+  const generated = await generateGeminiJSON(
 
     systemPrompt,
 
@@ -1050,7 +1285,7 @@ Requirements:
 
 `;
 
-  return await openAIJson(
+  return await generateGeminiJSON(
 
     systemPrompt,
 
