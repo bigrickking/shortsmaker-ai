@@ -1354,7 +1354,24 @@ async function searchTrends(body) {
   const maxResults = Number.isFinite(parsedMax)
     ? Math.min(50, Math.max(1, Math.floor(parsedMax)))
     : 50;
+// =====================================
+// GLOBAL TREND PAGINATION 4.4
+// =====================================
 
+const pageTokensInput =
+  body.pageTokens &&
+  typeof body.pageTokens === "object" &&
+  !Array.isArray(body.pageTokens)
+    ? body.pageTokens
+    : {};
+
+const singlePageToken = String(
+  body.pageToken || ""
+).trim();
+
+const hasPageTokenRequest =
+  Object.keys(pageTokensInput).length > 0 ||
+  Boolean(singlePageToken);
   const MAX_SHORT_SECONDS = 180;
   const MAX_CANDIDATES = 200;
 
@@ -1416,7 +1433,13 @@ async function searchTrends(body) {
 
   const nextPageTokens = [];
 
-  for (const query of queries) {
+  for (
+  let queryIndex = 0;
+  queryIndex < queries.length;
+  queryIndex++
+) {
+
+  const query = queries[queryIndex];
 
     const searchURL = new URL(
       "https://www.googleapis.com/youtube/v3/search"
@@ -1447,7 +1470,23 @@ async function searchTrends(body) {
         searchURL.searchParams.set(key, value);
       }
     );
+const requestedPageToken = String(
+  pageTokensInput[query] ||
+  (queryIndex === 0 ? singlePageToken : "")
+).trim();
 
+if (hasPageTokenRequest && !requestedPageToken) {
+  continue;
+}
+
+if (requestedPageToken) {
+
+  searchURL.searchParams.set(
+    "pageToken",
+    requestedPageToken
+  );
+
+}
     try {
 
       const searchData = await fetchJSON(
@@ -2035,7 +2074,7 @@ async function searchTrends(body) {
     } else if (belowMinViews > 0) {
 
       diagnosticMessage =
-        "조회수 100,000 기준을 통과한 영상이 없습니다.";
+  `조회수 ${minViews.toLocaleString("ko-KR")} 기준을 통과한 영상이 없습니다.`;
 
     } else if (lowRelevance > 0) {
 
@@ -2141,7 +2180,16 @@ coverage: "YouTube only",
       nextPageTokens[0]?.token || null,
 
     nextPageTokens,
+pagination: {
 
+  hasMore: nextPageTokens.length > 0,
+
+  nextPageToken:
+    nextPageTokens[0]?.token || null,
+
+  nextPageTokens
+
+},
     notice:
       "최대 4개 검색어를 사용해 중복 제거 후 최대 200개 후보를 분석합니다. 일평균 조회수는 누적 조회수 기반 추정치입니다.",
 
