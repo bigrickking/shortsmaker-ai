@@ -2061,6 +2061,12 @@ async function searchTrends(body) {
 
     platform: "YouTube",
 
+    dataSources: [
+  "YouTube Data API v3"
+],
+
+coverage: "YouTube only",
+    
     requestedPlatform,
 
     topic,
@@ -2182,27 +2188,33 @@ async function searchPixabay(url) {
 
   }
 
-  const page = Math.max(
+  // =====================================
+// PIXABAY PAGINATION VALIDATION 4.4
+// =====================================
 
-    1,
+const rawPage = Number(
+  url.searchParams.get("page") || 1
+);
 
-    Number(url.searchParams.get("page") || 1)
+const page = Number.isFinite(rawPage)
 
-  );
+  ? Math.max(1, Math.floor(rawPage))
 
-  const perPage = Math.min(
+  : 1;
 
-    50,
 
-    Math.max(
+const rawPerPage = Number(
+  url.searchParams.get("per_page") || 20
+);
 
-      3,
+const perPage = Number.isFinite(rawPerPage)
 
-      Number(url.searchParams.get("per_page") || 20)
-
+  ? Math.min(
+      50,
+      Math.max(3, Math.floor(rawPerPage))
     )
 
-  );
+  : 20;
 
   const endpoint = type === "video"
 
