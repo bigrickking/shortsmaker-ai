@@ -334,56 +334,6 @@ function readJSON(req) {
 
 }
 
-if (
-        !retryOptions ||
-        !retryable ||
-        attempt >= maxAttempts
-      ) {
-
-        error.retryAttempts = attempt;
-        throw error;
-
-      }
-
-      const initialDelay =
-        Number(retryOptions.initialDelayMs) || 2000;
-
-      const maxDelay =
-        Number(retryOptions.maxDelayMs) || 8000;
-
-      const backoff = Math.min(
-        maxDelay,
-        initialDelay * Math.pow(2, attempt - 1)
-      );
-
-      const jitter = Math.floor(Math.random() * 500);
-
-      const delay = Math.min(
-        15000,
-        Math.max(
-          backoff + jitter,
-          error.retryAfterMs || 0
-        )
-      );
-
-      console.warn(
-        `[${label}] Retry ${attempt}/${maxAttempts - 1}`,
-        `Waiting ${delay}ms:`,
-        error.message
-      );
-
-      await waitForRetry(delay);
-
-    }
-
-  }
-
-  throw createError(
-    `${label} failed after retry attempts.`,
-    503
-  );
-
-}
 
 // =====================================
 // EXTERNAL API FETCH 4.4
