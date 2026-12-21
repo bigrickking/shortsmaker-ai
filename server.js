@@ -1,6 +1,6 @@
 /** 
  * SHORTSMAKER AI PRO GLOBAL
- * BACKEND SERVER 4.3
+  * BACKEND SERVER 4.4-1
  * Node.js / Railway
  */
 
@@ -2698,7 +2698,7 @@ const server = http.createServer(
 
           service: "SHORTSMAKER AI PRO GLOBAL",
 
-          version: "4.3",
+          version: BACKEND_VERSION,
 
           configured: {
 
@@ -2737,7 +2737,7 @@ const server = http.createServer(
 
           message: "SHORTSMAKER AI PRO GLOBAL SERVER",
 
-          version: "4.3",
+          version: BACKEND_VERSION,
 
           health: "/health"
 
@@ -3009,7 +3009,7 @@ if (
 
       console.error(
 
-        "[SERVER 4.3 ERROR]",
+        `[SERVER ${BACKEND_VERSION} ERROR]`,
 
         error.message
 
@@ -3051,7 +3051,7 @@ server.listen(PORT, "0.0.0.0", () => {
 
   console.log("SHORTSMAKER AI PRO GLOBAL");
 
-  console.log("BACKEND VERSION 4.3");
+  console.log("BACKEND VERSION", BACKEND_VERSION);
 
   console.log(`PORT: ${PORT}`);
 
