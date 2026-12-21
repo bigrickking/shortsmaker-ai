@@ -2327,8 +2327,15 @@ async function testServerConnection(){
 // ==========================================
 // END RAILWAY CONNECTION TEST
 // ==========================================
-// ==========================================
+
+ // ==========================================
 // GEMINI AI DIAGNOSTICS 4.4-1
+// SHORTSMAKER AI PRO GLOBAL
+// ==========================================
+
+
+// ==========================================
+// 1. AI DIAGNOSTICS REQUEST
 // ==========================================
 
 async function requestAIDiagnostics(path, timeoutMs=210000){
@@ -2383,7 +2390,7 @@ async function requestAIDiagnostics(path, timeoutMs=210000){
 
 
 // ==========================================
-// GEMINI CONFIGURATION STATUS
+// 2. GEMINI CONFIGURATION STATUS
 // ==========================================
 
 async function checkAIStatus(){
@@ -2439,7 +2446,7 @@ async function checkAIStatus(){
 
 
 // ==========================================
-// GEMINI PRIMARY + FALLBACK MODEL TEST
+// 3. GEMINI PRIMARY + FALLBACK MODEL TEST
 // ==========================================
 
 async function testGeminiModels(){
@@ -2490,123 +2497,15 @@ async function testGeminiModels(){
  }
 
 }
+
 
 // ==========================================
 // END GEMINI AI DIAGNOSTICS 4.4-1
 // ==========================================
 
-
-// ==========================================
-// GEMINI CONFIGURATION STATUS
-// ==========================================
-
-async function checkAIStatus(){
-
- const status=document.getElementById("aiModelStatus");
-
- const details=document.getElementById("aiModelDetails");
-
- status.textContent="Gemini 설정 상태 확인 중...";
-
- try{
-
-  const result=await requestAIDiagnostics(
-   "/api/ai/status",
-   15000
-  );
-
-  const data=result.data;
-
-  if(!result.response.ok){
-   throw new Error(data.error||data.message||"API 오류");
-  }
-
-  status.textContent=
-   data.configured
-   ?"✅ GEMINI API KEY 등록 확인"
-   :"❌ GEMINI API KEY 미등록";
-
-  details.textContent=JSON.stringify({
-
-   version:data.version,
-
-   configured:data.configured,
-
-   primaryModel:data.models?.primary,
-
-   fallbackModel:data.models?.fallback,
-
-   timeoutMs:data.timeoutMs,
-
-   retryAttempts:data.retryAttempts
-
-  },null,2);
-
- }catch(error){
-
-  status.textContent=
-   "❌ Gemini 설정 확인 실패: "+error.message;
-
- }
-
-}
-
-
-// ==========================================
-// GEMINI PRIMARY + FALLBACK MODEL TEST
-// ==========================================
-
-async function testGeminiModels(){
-
- const status=document.getElementById("aiModelStatus");
-
- const details=document.getElementById("aiModelDetails");
-
- status.textContent=
-  "⏳ Gemini 기본 모델과 대체 모델을 실제 테스트 중입니다...";
-
- details.textContent=
-  "Gemini API 응답 대기 중...\n"+
-  "테스트에는 시간이 걸릴 수 있습니다.";
-
- try{
-
-  const result=await requestAIDiagnostics(
-   "/api/ai/test",
-   210000
-  );
-
-  const data=result.data;
-
-  details.textContent=JSON.stringify(
-   data,
-   null,
-   2
-  );
-
-  if(!result.response.ok||data.success!==true){
-
-   status.textContent=
-    "❌ Gemini 모델 테스트 실패";
-
-   return;
-
-  }
-
-  status.textContent=
-   "✅ Gemini 기본 모델 + 대체 모델 테스트 성공";
-
- }catch(error){
-
-  status.textContent=
-   "❌ Gemini 테스트 오류: "+error.message;
-
- }
-
-}
-
-// ==========================================
-// END GEMINI AI
+ async function requestAIDiagnostics()
+ async function checkAIStatus()
+ async function testGeminiModels()
  
  function saveSettings(){
 
