@@ -2430,7 +2430,10 @@ coverage: "YouTube only",
         diagnosticMessage
 
     },
+    nextPageToken:
+      nextPageTokens[0]?.token || null,
 
+    nextPageTokens,
     
    nextPageToken:
       nextPageTokens[0]?.token || null,
