@@ -2431,19 +2431,23 @@ coverage: "YouTube only",
 
     },
 
-    nextPageToken:
+    
+   nextPageToken:
       nextPageTokens[0]?.token || null,
 
     nextPageTokens,
-pagination: {
 
-  hasMore: nextPageTokens.length > 0,
+    pagination: {
 
-    notice:
-      "최대 4개 검색어를 사용해 중복 제거 후 최대 200개 후보를 분석합니다. 일평균 조회수는 누적 조회수 기반 추정치입니다.",
+      hasMore: nextPageTokens.length > 0,
 
-    message:
-  `GLOBAL TREND AI ${BACKEND_VERSION} SEARCH COMPLETE`
+      notice:
+        "최대 4개 검색어를 사용해 중복 제거 후 최대 200개 후보를 분석합니다. 일평균 조회수는 누적 조회수 기반 추정치입니다.",
+
+      message:
+        `GLOBAL TREND AI ${BACKEND_VERSION} SEARCH COMPLETE`
+
+    }
 
   };
 
