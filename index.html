@@ -713,6 +713,24 @@ class="small"
 style="white-space:pre-wrap;overflow-wrap:anywhere">
 AI 진단 결과 대기 중
 </pre>
+ 
+ <button class="secondary" onclick="checkAIStatus()">
+🧠 Gemini API 설정 상태 확인
+</button>
+
+<button class="primary" onclick="testGeminiModels()">
+🚀 Gemini 기본·대체 모델 실제 테스트
+</button>
+
+<p id="aiModelStatus" class="status">
+Gemini 모델 확인 전
+</p>
+
+<pre id="aiModelDetails"
+class="small"
+style="white-space:pre-wrap;overflow-wrap:anywhere">
+AI 진단 결과 대기 중
+</pre>
 <p id="serverStatus" class="status">
 서버 연결 확인 전
 </p>
@@ -2493,6 +2511,173 @@ async function testGeminiModels(){
 // ==========================================
 // END GEMINI AI DIAGNOSTICS 4.4-1
 // ==========================================
+ // ==========================================
+// GEMINI AI DIAGNOSTICS 4.4-1
+// ==========================================
+
+async function requestAIDiagnostics(path, timeoutMs=210000){
+
+ const endpoint=(
+  localStorage.getItem("apiEndpoint")||
+  document.getElementById("apiEndpoint").value||
+  ""
+ ).trim().replace(/\/+$/,"");
+
+ if(!endpoint){
+  throw new Error("Railway 서버 주소가 없습니다.");
+ }
+
+ const controller=new AbortController();
+
+ const timer=setTimeout(
+  ()=>controller.abort(),
+  timeoutMs
+ );
+
+ try{
+
+  const response=await fetch(
+   endpoint+path,
+   {
+    method:"GET",
+    cache:"no-store",
+    signal:controller.signal
+   }
+  );
+
+  const raw=await response.text();
+
+  let data={};
+
+  try{
+   data=JSON.parse(raw);
+  }catch(error){
+   throw new Error("서버 JSON 응답 오류");
+  }
+
+  return {response,data};
+
+ }finally{
+
+  clearTimeout(timer);
+
+ }
+
+}
+
+
+// ==========================================
+// GEMINI CONFIGURATION STATUS
+// ==========================================
+
+async function checkAIStatus(){
+
+ const status=document.getElementById("aiModelStatus");
+
+ const details=document.getElementById("aiModelDetails");
+
+ status.textContent="Gemini 설정 상태 확인 중...";
+
+ try{
+
+  const result=await requestAIDiagnostics(
+   "/api/ai/status",
+   15000
+  );
+
+  const data=result.data;
+
+  if(!result.response.ok){
+   throw new Error(data.error||data.message||"API 오류");
+  }
+
+  status.textContent=
+   data.configured
+   ?"✅ GEMINI API KEY 등록 확인"
+   :"❌ GEMINI API KEY 미등록";
+
+  details.textContent=JSON.stringify({
+
+   version:data.version,
+
+   configured:data.configured,
+
+   primaryModel:data.models?.primary,
+
+   fallbackModel:data.models?.fallback,
+
+   timeoutMs:data.timeoutMs,
+
+   retryAttempts:data.retryAttempts
+
+  },null,2);
+
+ }catch(error){
+
+  status.textContent=
+   "❌ Gemini 설정 확인 실패: "+error.message;
+
+ }
+
+}
+
+
+// ==========================================
+// GEMINI PRIMARY + FALLBACK MODEL TEST
+// ==========================================
+
+async function testGeminiModels(){
+
+ const status=document.getElementById("aiModelStatus");
+
+ const details=document.getElementById("aiModelDetails");
+
+ status.textContent=
+  "⏳ Gemini 기본 모델과 대체 모델을 실제 테스트 중입니다...";
+
+ details.textContent=
+  "Gemini API 응답 대기 중...\n"+
+  "테스트에는 시간이 걸릴 수 있습니다.";
+
+ try{
+
+  const result=await requestAIDiagnostics(
+   "/api/ai/test",
+   210000
+  );
+
+  const data=result.data;
+
+  details.textContent=JSON.stringify(
+   data,
+   null,
+   2
+  );
+
+  if(!result.response.ok||data.success!==true){
+
+   status.textContent=
+    "❌ Gemini 모델 테스트 실패";
+
+   return;
+
+  }
+
+  status.textContent=
+   "✅ Gemini 기본 모델 + 대체 모델 테스트 성공";
+
+ }catch(error){
+
+  status.textContent=
+   "❌ Gemini 테스트 오류: "+error.message;
+
+ }
+
+}
+
+// ==========================================
+// END GEMINI AI
+ 
  function saveSettings(){
 
  const endpoint=document.getElementById("apiEndpoint").value.trim();
