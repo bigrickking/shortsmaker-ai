@@ -1465,6 +1465,115 @@ async function generate(){
 // SCENE-BY-SCENE NARRATION
 // ==========================================
 
+ // ==========================================
+// SHORTSMAKER AI MULTILINGUAL VOICE 4.2
+// ==========================================
+
+function playVoice(){
+
+ if(!("speechSynthesis" in window)){
+
+  alert("이 브라우저는 음성을 지원하지 않습니다.");
+
+  return;
+
+ }
+
+ if(!scenes.length){
+
+  alert("먼저 AI 쇼츠 대본을 생성하세요.");
+
+  return;
+
+ }
+
+ speechSynthesis.cancel();
+
+ const language=normalizeLanguage(
+  document.getElementById("language").value
+ );
+
+ const voices=speechSynthesis.getVoices();
+
+ const selectedVoice=
+  voices.find(v=>v.lang.toLowerCase()===language.toLowerCase())||
+  voices.find(v=>v.lang.toLowerCase().startsWith(
+   language.split("-")[0].toLowerCase()
+  ));
+
+ const narrationScenes=scenes.filter(scene=>
+  normalizeScene(scene).narration.trim()
+ );
+
+ if(!narrationScenes.length){
+
+  alert("재생할 내레이션이 없습니다.");
+
+  return;
+
+ }
+
+ let index=0;
+
+ const status=document.getElementById("voiceStatus");
+
+ function speakNext(){
+
+  if(index>=narrationScenes.length){
+
+   status.textContent="✅ 전체 장면 음성 재생 완료";
+
+   return;
+
+  }
+
+  const scene=normalizeScene(narrationScenes[index]);
+
+  const utterance=new SpeechSynthesisUtterance(
+   scene.narration
+  );
+
+  utterance.lang=language;
+
+  utterance.rate=1.0;
+
+  utterance.pitch=1.0;
+
+  if(selectedVoice){
+
+   utterance.voice=selectedVoice;
+
+  }
+
+  status.textContent=
+   "🔊 SCENE "+(index+1)+
+   " / "+narrationScenes.length+" 재생 중";
+
+  utterance.onend=()=>{
+
+   index++;
+
+   speakNext();
+
+  };
+
+  utterance.onerror=()=>{
+
+   status.textContent="❌ 음성 재생 오류";
+
+  };
+
+  speechSynthesis.speak(utterance);
+
+ }
+
+ speakNext();
+
+}
+
+// ==========================================
+// END MULTILINGUAL VOICE 4.2
+// ==========================================
 
 // ==========================================
 // END MULTILINGUAL VOICE 4.2
