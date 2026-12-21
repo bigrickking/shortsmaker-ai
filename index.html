@@ -1460,25 +1460,121 @@ async function generate(){
 }
 
 
+// ==========================================
+// SHORTSMAKER AI MULTILINGUAL VOICE 4.2
+// SCENE-BY-SCENE NARRATION
+// ==========================================
+
 function playVoice(){
 
  if(!("speechSynthesis" in window)){
+
   alert("이 브라우저는 음성 재생을 지원하지 않습니다.");
+
   return;
+
+ }
+
+ if(!scenes.length){
+
+  alert("먼저 AI 대본을 생성하세요.");
+
+  return;
+
  }
 
  stopVoice();
 
- const text=scenes.join(". ");
+ const language=normalizeLanguage(
+  document.getElementById("language").value
+ );
 
- const speech=new SpeechSynthesisUtterance(text);
+ const voices=speechSynthesis.getVoices();
 
- speech.lang=document.getElementById("language").value;
+ const matchingVoice=voices.find(voice=>
+  voice.lang.toLowerCase()===language.toLowerCase()
+ );
 
- speech.rate=1;
+ const fallbackVoice=voices.find(voice=>
+  voice.lang.toLowerCase().startsWith(
+   language.split("-")[0].toLowerCase()
+  )
+ );
 
- speechSynthesis.speak(speech);
+ const selectedVoice=matchingVoice||fallbackVoice;
+
+ const narration=scenes
+  .map((scene,index)=>{
+
+   const data=normalizeScene(scene,index);
+
+   return data.narration;
+
+  })
+  .filter(text=>text.trim());
+
+ if(!narration.length){
+
+  alert("재생할 내레이션이 없습니다.");
+
+  return;
+
+ }
+
+ document.getElementById("voiceStatus").textContent=
+  "🎙️ 장면별 AI 음성 재생 중...";
+
+ narration.forEach((text,index)=>{
+
+  const speech=new SpeechSynthesisUtterance(text);
+
+  speech.lang=language;
+
+  speech.rate=1;
+
+  speech.pitch=1;
+
+  if(selectedVoice){
+
+   speech.voice=selectedVoice;
+
+  }
+
+  speech.onstart=()=>{
+
+   document.getElementById("voiceStatus").textContent=
+    "🎙️ "+(index+1)+"/"+narration.length+
+    " 장면 음성 재생 중";
+
+  };
+
+  speech.onend=()=>{
+
+   if(index===narration.length-1){
+
+    document.getElementById("voiceStatus").textContent=
+     "✅ 전체 장면 음성 재생 완료";
+
+   }
+
+  };
+
+  speech.onerror=()=>{
+
+   document.getElementById("voiceStatus").textContent=
+    "❌ 음성 재생 오류";
+
+  };
+
+  speechSynthesis.speak(speech);
+
+ });
+
 }
+
+// ==========================================
+// END MULTILINGUAL VOICE 4.2
+// ==========================================
 
 function stopVoice(){
 
