@@ -1590,12 +1590,46 @@ async function searchTrends(body) {
 // GLOBAL TREND PAGINATION 4.4
 // =====================================
 
-const pageTokensInput =
-  body.pageTokens &&
-  typeof body.pageTokens === "object" &&
-  !Array.isArray(body.pageTokens)
-    ? body.pageTokens
-    : {};
+// GLOBAL TREND PAGINATION 4.4-1
+
+const rawPageTokens = body.pageTokens;
+
+const pageTokensInput = Array.isArray(rawPageTokens)
+
+  ? Object.fromEntries(
+
+      rawPageTokens
+
+        .filter(item =>
+          item &&
+          typeof item.query === "string" &&
+          typeof item.token === "string"
+        )
+
+        .map(item => [
+          item.query,
+          item.token
+        ])
+
+    )
+
+  : (
+      rawPageTokens &&
+      typeof rawPageTokens === "object"
+
+        ? rawPageTokens
+
+        : {}
+
+    );
+
+const singlePageToken = String(
+  body.pageToken || ""
+).trim();
+
+const hasPageTokenRequest =
+  Object.keys(pageTokensInput).length > 0 ||
+  Boolean(singlePageToken);
 
 const singlePageToken = String(
   body.pageToken || ""
