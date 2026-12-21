@@ -2349,7 +2349,7 @@ if (requestedPageToken) {
 
     success: true,
 
-    version: "4.3",
+    version: BACKEND_VERSION,
 
     engine: "GLOBAL TREND AI",
 
