@@ -1630,17 +1630,8 @@ const singlePageToken = String(
 const hasPageTokenRequest =
   Object.keys(pageTokensInput).length > 0 ||
   Boolean(singlePageToken);
-
-const singlePageToken = String(
-  body.pageToken || ""
-).trim();
-
-const hasPageTokenRequest =
-  Object.keys(pageTokensInput).length > 0 ||
-  Boolean(singlePageToken);
   const MAX_SHORT_SECONDS = 180;
   const MAX_CANDIDATES = 200;
-
 
   // =====================================
   // 1. GLOBAL QUERY EXPANSION
