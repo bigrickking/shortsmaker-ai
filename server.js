@@ -867,14 +867,12 @@ async function generateGeminiJSON(
       );
 
 
-      if (
-        [400, 401, 403].includes(
+            if (
+        [401, 403].includes(
           error.upstreamStatus
         )
       ) {
-
         break;
-
       }
 
 
@@ -1534,7 +1532,7 @@ function formatDuration(seconds) {
 }
 
 // =====================================
-// GLOBAL TREND AI 4.3
+// GLOBAL TREND AI version: BACKEND_VERSION,
 // MULTI-QUERY GLOBAL SEARCH
 // =====================================
 
@@ -1814,7 +1812,7 @@ if (requestedPageToken) {
 
       success: true,
 
-      version: "4.3",
+      version: BACKEND_VERSION,
 
       engine: "GLOBAL TREND AI",
 
@@ -2314,7 +2312,7 @@ if (requestedPageToken) {
     ).length;
 
   let diagnosticMessage =
-    "GLOBAL TREND AI 4.3 검색 및 분석 완료";
+  `GLOBAL TREND AI ${BACKEND_VERSION} 검색 및 분석 완료`;
 
   if (results.length === 0) {
 
@@ -2451,7 +2449,7 @@ pagination: {
       "최대 4개 검색어를 사용해 중복 제거 후 최대 200개 후보를 분석합니다. 일평균 조회수는 누적 조회수 기반 추정치입니다.",
 
     message:
-      "GLOBAL TREND AI 4.3 SEARCH COMPLETE"
+  `GLOBAL TREND AI ${BACKEND_VERSION} SEARCH COMPLETE`
 
   };
 
