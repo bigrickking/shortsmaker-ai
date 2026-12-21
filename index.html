@@ -303,7 +303,38 @@ placeholder="예: 세계에서 가장 신비한 장소 TOP 5">
 <option value="60">60초</option>
 <option value="90">90초</option>
 </select>
+<!-- AI CUSTOM GENERATION REQUEST 4.2 -->
 
+<label>🧠 AI 상세 생성 요청</label>
+
+<textarea
+ id="generationRequest"
+ rows="9"
+ maxlength="4000"
+ placeholder="원하는 영상 제작 지시사항을 입력하세요."
+>Create an engaging short-form video script.
+
+Include:
+
+1. Powerful opening hook in the first 3 seconds.
+2. Exciting original narration.
+3. Scene-by-scene visual descriptions.
+4. On-screen captions for every scene.
+5. Pixabay search keywords for each scene.
+6. Strong ending.
+7. Subscribe and follow call to action.
+8. Match the selected language.
+9. Match the selected video duration.
+10. Return structured scene data.
+
+</textarea>
+
+<p class="small">
+사용자가 입력한 지시사항을 Gemini AI에 전달합니다.
+영상 주제, 언어, 스타일, 길이에 맞춰 제작합니다.
+</p>
+
+<!-- END AI CUSTOM GENERATION REQUEST 4.2 -->
 <button class="primary" onclick="generate()">
 ✨ AI 쇼츠 대본 자동 생성
 </button>
@@ -934,12 +965,79 @@ function setStatus(text){
  document.getElementById("aiStatus").textContent=text;
 }
 
-function addScene(text="새로운 장면을 입력하세요."){
- scenes.push(text);
- drawScenes();
+// ==========================================
+// SHORTSMAKER AI SCENE EDITOR 4.2
+// ==========================================
+
+function normalizeScene(item,index=0){
+
+ if(typeof item==="string"){
+
+  return {
+   title:"장면 "+(index+1),
+   narration:item,
+   visual:"",
+   caption:item,
+   pixabayKeywords:""
+  };
+
+ }
+
+ item=item||{};
+
+ const narration=
+  item.narration||
+  item.voiceover||
+  item.voice||
+  item.script||
+  item.text||
+  "";
+
+ return {
+
+  title:item.title||"장면 "+(index+1),
+
+  narration:narration,
+
+  visual:
+   item.visual||
+   item.visualDescription||
+   item.description||
+   "",
+
+  caption:
+   item.caption||
+   item.onScreenText||
+   item.subtitle||
+   narration,
+
+  pixabayKeywords:
+   item.pixabayKeywords||
+   item.searchKeywords||
+   item.keywords||
+   ""
+
+ };
+
 }
 
+
+function addScene(text="새로운 장면을 입력하세요."){
+
+ scenes.push(
+  normalizeScene(text,scenes.length)
+ );
+
+ drawScenes();
+
+}
+
+
 function drawScenes(){
+
+ scenes=scenes.map((scene,index)=>
+  normalizeScene(scene,index)
+ );
 
  const box=document.getElementById("scenes");
 
@@ -948,42 +1046,94 @@ function drawScenes(){
  scenes.forEach((scene,index)=>{
 
   const div=document.createElement("div");
+
   div.className="scene";
 
-  const label=document.createElement("b");
-  label.textContent="장면 "+(index+1);
+  const title=document.createElement("h3");
 
-  const area=document.createElement("textarea");
-  area.value=scene;
+  title.textContent="🎬 SCENE "+(index+1);
 
-  area.addEventListener("input",()=>{
-   scenes[index]=area.value;
-   drawPreview();
+  div.appendChild(title);
+
+  const fields=[
+
+   ["장면 제목","title"],
+
+   ["AI 내레이션","narration"],
+
+   ["화면 설명","visual"],
+
+   ["화면 자막","caption"],
+
+   ["Pixabay 검색어","pixabayKeywords"]
+
+  ];
+
+  fields.forEach(([label,key])=>{
+
+   const fieldLabel=document.createElement("label");
+
+   fieldLabel.textContent=label;
+
+   const area=document.createElement("textarea");
+
+   area.value=scene[key];
+
+   area.addEventListener("input",()=>{
+
+    scenes[index][key]=area.value;
+
+    drawPreview();
+
+   });
+
+   div.appendChild(fieldLabel);
+
+   div.appendChild(area);
+
   });
 
   const remove=document.createElement("button");
-  remove.textContent="삭제";
+
+  remove.textContent="장면 삭제";
+
   remove.className="danger";
 
   remove.onclick=()=>{
+
    scenes.splice(index,1);
+
    drawScenes();
+
   };
 
-  div.append(label,area,remove);
+  div.appendChild(remove);
+
   box.appendChild(div);
 
  });
 
  drawPreview();
+
 }
+
+// ==========================================
+// END SCENE EDITOR 4.2
+// ==========================================
+ 
 
 // ==========================================
 // GLOBAL MULTILINGUAL VIDEO RENDERING 4.2
 // 50 LANGUAGES + RTL + CJK SUPPORT
 // ==========================================
 
-function drawSceneFrame(text){
+ // ==========================================
+// SHORTSMAKER VIDEO PREVIEW 4.2
+// ==========================================
+
+function drawSceneFrame(scene){
+
+ const data=normalizeScene(scene,0);
 
  const language=normalizeLanguage(
   document.getElementById("language").value
@@ -992,25 +1142,35 @@ function drawSceneFrame(text){
  const rtl=isRTLLanguage(language);
 
  ctx.fillStyle="#080b14";
+
  ctx.fillRect(0,0,720,1280);
 
  ctx.save();
 
  if("direction" in ctx){
+
   ctx.direction=rtl?"rtl":"ltr";
+
  }
 
  ctx.textAlign="center";
 
  ctx.fillStyle="#39caff";
+
  ctx.font="bold 42px Arial";
- ctx.fillText("SHORTSMAKER AI",360,180);
+
+ ctx.fillText(
+  "SHORTSMAKER AI",
+  360,
+  180
+ );
 
  ctx.fillStyle="white";
+
  ctx.font="bold 50px Arial";
 
  wrapText(
-  text,
+  data.caption||data.narration||"AI VIDEO STUDIO",
   360,
   520,
   600,
@@ -1019,12 +1179,24 @@ function drawSceneFrame(text){
  );
 
  ctx.fillStyle="#39caff";
+
  ctx.font="30px Arial";
- ctx.fillText("GLOBAL CONTENT",360,1150);
+
+ ctx.fillText(
+  "GLOBAL CONTENT",
+  360,
+  1150
+ );
 
  ctx.restore();
 
 }
+
+// ==========================================
+// END VIDEO PREVIEW 4.2
+// ==========================================
+
+ 
 
 
 // ==========================================
