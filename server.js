@@ -1,6 +1,6 @@
 /** 
  * SHORTSMAKER AI PRO GLOBAL
-  * BACKEND SERVER 4.4-1
+  * BACKEND SERVER 4.4-2
  * Node.js / Railway
  */
 
@@ -587,7 +587,7 @@ async function fetchJSON(
 }      
 
 // =====================================
-// GEMINI AI ENGINE 4.4-1
+// GEMINI AI ENGINE 4.4-2
 // SMART FALLBACK + JSON VALIDATION
 // =====================================
 
@@ -1486,7 +1486,7 @@ Requirements:
 
 
 // =====================================
-// GLOBAL TREND AI 4.1
+// GLOBAL TREND AI 4.4-2
 // UNIFIED YOUTUBE SEARCH ENGINE
 // =====================================
 
@@ -1586,10 +1586,10 @@ async function searchTrends(body) {
     ? Math.min(50, Math.max(1, Math.floor(parsedMax)))
     : 50;
 // =====================================
-// GLOBAL TREND PAGINATION 4.4
+// GLOBAL TREND PAGINATION 4.4-2
 // =====================================
 
-// GLOBAL TREND PAGINATION 4.4-1
+// GLOBAL TREND PAGINATION 4.4-2
 
 const rawPageTokens = body.pageTokens;
 
@@ -2784,7 +2784,7 @@ const server = http.createServer(
 
       }
 // =====================================
-// GEMINI DIAGNOSTICS 4.4-1
+// GEMINI DIAGNOSTICS 4.4-2
 // =====================================
 
 if (
