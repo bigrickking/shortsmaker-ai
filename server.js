@@ -1221,12 +1221,16 @@ async function generateVideo(body) {
     : 60;
 
   const style = String(
-    body.style || "viral"
-  );
+  body.style || "viral"
+);
 
-  const platform = String(
-    body.platform || "YouTube Shorts"
-  );
+const platform = String(
+  body.platform || "YouTube Shorts"
+);
+
+const customInstructions = String(
+  body.customInstructions || ""
+).trim().slice(0, 4000);
 
 
   const systemPrompt = `
@@ -1251,7 +1255,11 @@ IMPORTANT REQUIREMENTS:
 12. Create an engaging ending.
 13. Return valid JSON only.
 14. Make every scene useful for actual video production.
-
+15. Follow the user's custom instructions.
+16. Respect the selected language and duration.
+17. Preserve the required JSON structure.
+18. Create detailed production-ready scenes.
+19. Treat custom instructions as additional user requirements.
 `;
 
   const generated = await generateGeminiJSON(
@@ -1259,18 +1267,19 @@ IMPORTANT REQUIREMENTS:
     systemPrompt,
 
     {
+  topic,
 
-      topic,
+  language,
 
-      language,
+  duration,
 
-      duration,
+  style,
 
-      style,
+  platform,
 
-      platform
+  customInstructions
 
-    },
+}
 
     VIDEO_SCHEMA
 
