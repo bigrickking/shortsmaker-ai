@@ -14,7 +14,7 @@ const { URL } = require("node:url");
 // =====================================
 
 const PORT = Number(process.env.PORT || 3000);
-const BACKEND_VERSION = "4.4-1";
+const BACKEND_VERSION = "4.4-2";
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
 const PIXABAY_API_KEY = process.env.PIXABAY_API_KEY;
@@ -74,7 +74,7 @@ const GEMINI_TIMEOUT = readEnvInt(
 
 const GEMINI_RETRY_ATTEMPTS = readEnvInt(
   "GEMINI_RETRY_ATTEMPTS",
-  2,
+  3,
   1,
   3
 );
@@ -841,9 +841,7 @@ async function generateGeminiJSON(
 
         schema,
 
-        i === 0
-          ? GEMINI_RETRY_ATTEMPTS
-          : 1
+        GEMINI_RETRY_ATTEMPTS
 
       );
 
@@ -991,7 +989,7 @@ async function testGeminiModels() {
 
         TEST_SCHEMA,
 
-        1
+GEMINI_RETRY_ATTEMPTS
 
       );
 
