@@ -1422,11 +1422,13 @@ async function generate(){
      method:"POST",
      headers:{"Content-Type":"application/json"},
      body:JSON.stringify({
-      topic,
-      style,
-      language:document.getElementById("language").value,
-      length:document.getElementById("videoLength").value
-     })
+ topic,
+ style,
+ language:document.getElementById("language").value,
+ length:document.getElementById("videoLength").value,
+ customInstructions:
+  document.getElementById("generationRequest").value.trim().slice(0,4000)
+})
     }
    );
 
