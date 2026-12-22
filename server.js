@@ -827,7 +827,7 @@ async function generateGeminiJSON(
     try {
 
       console.log(
-        `[GEMINI 4.4-1] Trying: ${model}`
+        `[GEMINI 4.4-2] Trying: ${model}`
       );
 
 
@@ -847,7 +847,7 @@ async function generateGeminiJSON(
 
 
       console.log(
-        `[GEMINI 4.4-1] SUCCESS: ${model}`
+        `[GEMINI 4.4-2] SUCCESS: ${model}`
       );
 
 
@@ -860,7 +860,7 @@ async function generateGeminiJSON(
 
 
       console.error(
-        `[GEMINI 4.4-1] FAILED: ${model}`,
+        `[GEMINI 4.4-2] FAILED: ${model}`,
         error.message
       );
 
@@ -877,7 +877,7 @@ async function generateGeminiJSON(
       if (i < models.length - 1) {
 
         console.warn(
-          "[GEMINI 4.4-1] Switching to fallback model."
+          "[GEMINI 4.4-2] Switching to fallback model."
         );
 
       }
@@ -2436,11 +2436,6 @@ coverage: "YouTube only",
 
     nextPageTokens,
     
-   nextPageToken:
-      nextPageTokens[0]?.token || null,
-
-    nextPageTokens,
-
     pagination: {
 
       hasMore: nextPageTokens.length > 0,
