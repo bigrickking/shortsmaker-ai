@@ -1264,26 +1264,20 @@ IMPORTANT REQUIREMENTS:
 
   const generated = await generateGeminiJSON(
 
-    systemPrompt,
+  systemPrompt,
 
-    {
-  topic,
+  {
+    topic,
+    language,
+    duration,
+    style,
+    platform,
+    customInstructions
+  },
 
-  language,
+  VIDEO_SCHEMA
 
-  duration,
-
-  style,
-
-  platform,
-
-  customInstructions
-
-}
-
-    VIDEO_SCHEMA
-
-  );
+);
 
 
   if (
