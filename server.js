@@ -8,7 +8,7 @@
 
 const http = require("node:http");
 const { URL } = require("node:url");
-
+const net = require("node:net");
 // =====================================
 // CONFIGURATION
 // =====================================
@@ -79,10 +79,48 @@ const GEMINI_RETRY_ATTEMPTS = readEnvInt(
   3
 );
 
+// =====================================
+// SECURITY & RATE LIMIT 4.4-3
+// =====================================
+
 const MAX_BODY_SIZE = 2 * 1024 * 1024;
 
-const RATE_LIMIT_WINDOW = 60000;
-const RATE_LIMIT_MAX = 20;
+const RATE_LIMIT_WINDOW = readEnvInt(
+  "RATE_LIMIT_WINDOW_MS",
+  60000,
+  10000,
+  600000
+);
+
+const RATE_LIMIT_MAX = readEnvInt(
+  "RATE_LIMIT_MAX",
+  20,
+  1,
+  200
+);
+
+const AI_RATE_LIMIT_MAX = readEnvInt(
+  "AI_RATE_LIMIT_MAX",
+  6,
+  1,
+  60
+);
+
+const TREND_RATE_LIMIT_MAX = readEnvInt(
+  "TREND_RATE_LIMIT_MAX",
+  8,
+  1,
+  60
+);
+
+const MEDIA_RATE_LIMIT_MAX = readEnvInt(
+  "MEDIA_RATE_LIMIT_MAX",
+  20,
+  1,
+  100
+);
+
+const MAX_RATE_LIMIT_ENTRIES = 50000;
 
 const rateLimitStore = new Map();
 
@@ -177,65 +215,265 @@ function applyCORS(req, res) {
 
 
 // =====================================
-// RATE LIMIT
+// RATE LIMIT ENGINE 4.4-3
 // =====================================
+
+function getClientIP(req) {
+
+  const forwarded =
+    req.headers["x-forwarded-for"];
+
+  if (forwarded) {
+
+    const candidates = String(forwarded)
+
+      .split(",")
+
+      .map(x => x.trim())
+
+      .filter(x => net.isIP(x));
+
+    if (candidates.length) {
+
+      return candidates[candidates.length - 1];
+
+    }
+
+  }
+
+  return req.socket.remoteAddress || "unknown";
+
+}
+
 
 function checkRateLimit(req, res) {
 
-  const forwarded = req.headers["x-forwarded-for"];
+  const ip = getClientIP(req);
 
-  const ip = (
-    forwarded
-      ? String(forwarded).split(",")[0].trim()
-      : req.socket.remoteAddress || "unknown"
-  );
+  const path = String(
+    req.url || "/"
+  ).split("?")[0];
+
+  let routeLimit = RATE_LIMIT_MAX;
+
+
+  // AI GENERATION
+
+  if ([
+
+    "/api/generate",
+
+    "/api/blog",
+
+    "/api/ai/test"
+
+  ].includes(path)) {
+
+    routeLimit = AI_RATE_LIMIT_MAX;
+
+  }
+
+
+  // YOUTUBE TREND
+
+  else if (path === "/api/trends") {
+
+    routeLimit = TREND_RATE_LIMIT_MAX;
+
+  }
+
+
+  // PIXABAY MEDIA
+
+  else if ([
+
+    "/api/pixabay",
+
+    "/api/media/search",
+
+    "/api/search-media"
+
+  ].includes(path)) {
+
+    routeLimit = MEDIA_RATE_LIMIT_MAX;
+
+  }
+
 
   const now = Date.now();
 
-  let record = rateLimitStore.get(ip);
 
-  if (
-    !record ||
-    now - record.start > RATE_LIMIT_WINDOW
-  ) {
+  const buckets = [
 
-    record = {
-      start: now,
-      count: 0
-    };
+    {
 
-  }
+      key: `${ip}:global`,
 
-  if (record.count >= RATE_LIMIT_MAX) {
+      limit: RATE_LIMIT_MAX
 
-    const retryAfter = Math.ceil(
-      (record.start + RATE_LIMIT_WINDOW - now) / 1000
+    },
+
+    {
+
+      key: `${ip}:${path}`,
+
+      limit: routeLimit
+
+    }
+
+  ];
+
+
+  // CHECK LIMITS
+
+  for (const bucket of buckets) {
+
+    const record = rateLimitStore.get(
+      bucket.key
     );
 
-    res.setHeader("Retry-After", retryAfter);
+    if (
 
-    sendJSON(res, 429, {
+      record &&
 
-      success: false,
+      now - record.start <= RATE_LIMIT_WINDOW &&
 
-      error: "API request limit exceeded.",
+      record.count >= bucket.limit
 
-      retryAfter
+    ) {
 
-    });
+      const retryAfter = Math.max(
 
-    return false;
+        1,
+
+        Math.ceil(
+
+          (
+
+            record.start +
+
+            RATE_LIMIT_WINDOW -
+
+            now
+
+          ) / 1000
+
+        )
+
+      );
+
+
+      res.setHeader(
+        "Retry-After",
+        retryAfter
+      );
+
+
+      sendJSON(res, 429, {
+
+        success: false,
+
+        error: "API request limit exceeded.",
+
+        retryAfter
+
+      });
+
+      return false;
+
+    }
 
   }
 
-  record.count++;
 
-  rateLimitStore.set(ip, record);
+  // UPDATE COUNTERS
+
+  for (const bucket of buckets) {
+
+    let record = rateLimitStore.get(
+      bucket.key
+    );
+
+    if (
+
+      !record ||
+
+      now - record.start > RATE_LIMIT_WINDOW
+
+    ) {
+
+      record = {
+
+        start: now,
+
+        count: 0
+
+      };
+
+    }
+
+    record.count++;
+
+    rateLimitStore.set(
+      bucket.key,
+      record
+    );
+
+  }
+
 
   return true;
 
 }
 
+
+// =====================================
+// RATE LIMIT MEMORY CLEANUP
+// =====================================
+
+const rateLimitCleanup = setInterval(() => {
+
+  const now = Date.now();
+
+  for (const [key, record] of rateLimitStore) {
+
+    if (
+
+      now - record.start >
+
+      RATE_LIMIT_WINDOW * 2
+
+    ) {
+
+      rateLimitStore.delete(key);
+
+    }
+
+  }
+
+
+  while (
+
+    rateLimitStore.size >
+
+    MAX_RATE_LIMIT_ENTRIES
+
+  ) {
+
+    const oldestKey =
+
+      rateLimitStore.keys().next().value;
+
+    if (oldestKey === undefined) break;
+
+    rateLimitStore.delete(oldestKey);
+
+  }
+
+}, 300000);
+
+rateLimitCleanup.unref();
+      
 
 // =====================================
 // REQUEST BODY
@@ -627,15 +865,19 @@ async function requestGeminiModel(
 
         stream: false,
 
-        response_format: {
+        response_format: [
 
-          type: "text",
+  {
 
-          mime_type: "application/json",
+    type: "text",
 
-          schema
+    mime_type: "application/json",
 
-        }
+    schema
+
+  }
+
+]
 
       })
 
@@ -1178,7 +1420,147 @@ const VIDEO_SCHEMA = {
 
 };
 
+// =====================================
+// VIDEO DURATION NORMALIZER 4.4-3
+// =====================================
 
+function normalizeSceneDurations(
+  scenes,
+  targetDuration
+) {
+
+  const target = Math.max(
+    1,
+    Number(targetDuration) || 1
+  );
+
+
+  const maxScenes = Math.min(
+
+    30,
+
+    Math.max(1, Math.floor(target))
+
+  );
+
+
+  const selected = scenes.slice(
+    0,
+    maxScenes
+  );
+
+
+  if (!selected.length) return [];
+
+
+  // 0.1 SECOND PRECISION
+
+  const totalUnits = Math.max(
+
+    selected.length * 10,
+
+    Math.round(target * 10)
+
+  );
+
+
+  const extraUnits =
+
+    totalUnits - selected.length * 10;
+
+
+  const weights = selected.map(scene => {
+
+    const value = Number(scene.duration);
+
+    return (
+
+      Number.isFinite(value) && value > 0
+
+    ) ? value : 1;
+
+  });
+
+
+  const totalWeight = weights.reduce(
+
+    (sum, value) => sum + value,
+
+    0
+
+  );
+
+
+  const allocations = weights.map(weight => {
+
+    const exact =
+
+      extraUnits * weight / totalWeight;
+
+
+    const whole = Math.floor(exact);
+
+
+    return {
+
+      units: 10 + whole,
+
+      fraction: exact - whole
+
+    };
+
+  });
+
+
+  const assigned = allocations.reduce(
+
+    (sum, item) => sum + item.units - 10,
+
+    0
+
+  );
+
+
+  let remaining = extraUnits - assigned;
+
+
+  const order = allocations
+
+    .map((item, index) => ({
+
+      index,
+
+      fraction: item.fraction
+
+    }))
+
+    .sort((a, b) =>
+
+      b.fraction - a.fraction
+
+    );
+
+
+  for (let i = 0; i < remaining; i++) {
+
+    allocations[order[i].index].units++;
+
+  }
+
+
+  return selected.map((scene, index) => ({
+
+    ...scene,
+
+    duration: Number(
+
+      (allocations[index].units / 10).toFixed(1)
+
+    )
+
+  }));
+
+}
 // =====================================
 // AI VIDEO GENERATOR
 // =====================================
@@ -1288,11 +1670,61 @@ IMPORTANT REQUIREMENTS:
   }
 
 
-  const sceneDetails = generated.scenes
+  const rawSceneDetails = generated.scenes
 
-    .slice(0, 30)
+  .slice(0, 30)
 
-    .map((scene, index) => {
+  .map((scene, index) => {
+
+    if (typeof scene === "string") {
+
+      return {
+
+        scene: index + 1,
+
+        narration: scene,
+
+        subtitle: scene,
+
+        visual: "",
+
+        duration: 5,
+
+        searchKeywords: ""
+
+      };
+
+    }
+
+
+    return {
+
+      scene: Number(scene.scene) || index + 1,
+
+      duration: Number(scene.duration) || 5,
+
+      visual: String(scene.visual || ""),
+
+      narration: String(scene.narration || ""),
+
+      subtitle: String(scene.subtitle || ""),
+
+      searchKeywords: String(
+        scene.searchKeywords || ""
+      )
+
+    };
+
+  });
+
+
+const sceneDetails = normalizeSceneDurations(
+
+  rawSceneDetails,
+
+  duration
+
+);
 
       if (typeof scene === "string") {
 
@@ -1333,7 +1765,17 @@ IMPORTANT REQUIREMENTS:
       };
 
     });
+sceneDurationTotal: Number(
 
+  sceneDetails.reduce(
+
+    (sum, scene) => sum + scene.duration,
+
+    0
+
+  ).toFixed(1)
+
+),
 
   // Frontend compatible narration array
 
@@ -1358,13 +1800,26 @@ IMPORTANT REQUIREMENTS:
 
     sceneDetails,
 
+    // TOTAL SCENE DURATION 4.4-3
+    sceneDurationTotal: Number(
+
+        sceneDetails.reduce(
+
+            (sum, scene) => sum + scene.duration,
+
+            0
+
+        ).toFixed(1)
+
+    ),
+
     duration,
 
     language,
 
     platform
 
-  };
+};
 
 }
 
