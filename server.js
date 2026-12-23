@@ -1,6 +1,6 @@
 /** 
  * SHORTSMAKER AI PRO GLOBAL
-  * BACKEND SERVER 4.4-2
+  * BACKEND SERVER 4.4-3
  * Node.js / Railway
  */
 
@@ -14,13 +14,13 @@ const { URL } = require("node:url");
 // =====================================
 
 const PORT = Number(process.env.PORT || 3000);
-const BACKEND_VERSION = "4.4-2";
+const BACKEND_VERSION = "4.4-3";
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
 const PIXABAY_API_KEY = process.env.PIXABAY_API_KEY;
 
 // =====================================
-// GEMINI AI CONFIGURATION 4.4
+// GEMINI AI CONFIGURATION 4.4-3
 // =====================================
 
 function readEnvInt(name, fallback, min, max) {
@@ -336,7 +336,7 @@ function readJSON(req) {
 
 
 // =====================================
-// EXTERNAL API FETCH 4.4
+// EXTERNAL API FETCH 4.4-3
 // TIMEOUT + RETRY + NETWORK PROTECTION
 // =====================================
 
@@ -587,7 +587,7 @@ async function fetchJSON(
 }      
 
 // =====================================
-// GEMINI AI ENGINE 4.4-2
+// GEMINI AI ENGINE 4.4-3
 // SMART FALLBACK + JSON VALIDATION
 // =====================================
 
@@ -827,7 +827,7 @@ async function generateGeminiJSON(
     try {
 
       console.log(
-        `[GEMINI 4.4-2] Trying: ${model}`
+        `[GEMINI 4.4-3] Trying: ${model}`
       );
 
 
@@ -847,7 +847,7 @@ async function generateGeminiJSON(
 
 
       console.log(
-        `[GEMINI 4.4-2] SUCCESS: ${model}`
+        `[GEMINI 4.4-3] SUCCESS: ${model}`
       );
 
 
@@ -860,7 +860,7 @@ async function generateGeminiJSON(
 
 
       console.error(
-        `[GEMINI 4.4-2] FAILED: ${model}`,
+        `[GEMINI 4.4-3] FAILED: ${model}`,
         error.message
       );
 
@@ -877,7 +877,7 @@ async function generateGeminiJSON(
       if (i < models.length - 1) {
 
         console.warn(
-          "[GEMINI 4.4-2] Switching to fallback model."
+          "[GEMINI 4.4-3] Switching to fallback model."
         );
 
       }
@@ -1481,7 +1481,7 @@ Requirements:
 
 
 // =====================================
-// GLOBAL TREND AI 4.4-2
+// GLOBAL TREND AI 4.4-3
 // UNIFIED YOUTUBE SEARCH ENGINE
 // =====================================
 
@@ -1594,10 +1594,10 @@ const minViews = Number.isFinite(parsedViews)
     ? Math.min(50, Math.max(1, Math.floor(parsedMax)))
     : 50;
 // =====================================
-// GLOBAL TREND PAGINATION 4.4-2
+// GLOBAL TREND PAGINATION 4.4-3
 // =====================================
 
-// GLOBAL TREND PAGINATION 4.4-2
+// GLOBAL TREND PAGINATION 4.4-3
 
 const rawPageTokens = body.pageTokens;
 
@@ -2497,7 +2497,7 @@ async function searchPixabay(url) {
   }
 
   // =====================================
-// PIXABAY PAGINATION VALIDATION 4.4
+// PIXABAY PAGINATION VALIDATION 4.4-3
 // =====================================
 
 const rawPage = Number(
@@ -2792,7 +2792,7 @@ const server = http.createServer(
 
       }
 // =====================================
-// GEMINI DIAGNOSTICS 4.4-2
+// GEMINI DIAGNOSTICS 4.4-3
 // =====================================
 
 if (
