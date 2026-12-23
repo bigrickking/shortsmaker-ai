@@ -874,23 +874,19 @@ async function requestGeminiModel(
 
         stream: false,
 
-        response_format: [
+        response_format: {
 
-  {
+  type: "text",
 
-    type: "text",
+  mime_type: "application/json",
 
-    mime_type: "application/json",
+  schema
 
-    schema
-
-  }
-
-]
+}
 
       })
 
-    },
+    
 
     `Gemini API (${model})`,
 
