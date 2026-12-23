@@ -1570,8 +1570,10 @@ function normalizeSceneDurations(
   }));
 
 }
-// =====================================
-// AI VIDEO GENERATOR
+
+
+  // =====================================
+// AI VIDEO GENERATOR 4.4-3
 // =====================================
 
 async function generateVideo(body) {
@@ -1607,16 +1609,16 @@ async function generateVideo(body) {
     : 60;
 
   const style = String(
-  body.style || "viral"
-);
+    body.style || "viral"
+  );
 
-const platform = String(
-  body.platform || "YouTube Shorts"
-);
+  const platform = String(
+    body.platform || "YouTube Shorts"
+  );
 
-const customInstructions = String(
-  body.customInstructions || ""
-).trim().slice(0, 4000);
+  const customInstructions = String(
+    body.customInstructions || ""
+  ).trim().slice(0, 4000);
 
 
   const systemPrompt = `
@@ -1646,24 +1648,26 @@ IMPORTANT REQUIREMENTS:
 17. Preserve the required JSON structure.
 18. Create detailed production-ready scenes.
 19. Treat custom instructions as additional user requirements.
+
 `;
+
 
   const generated = await generateGeminiJSON(
 
-  systemPrompt,
+    systemPrompt,
 
-  {
-    topic,
-    language,
-    duration,
-    style,
-    platform,
-    customInstructions
-  },
+    {
+      topic,
+      language,
+      duration,
+      style,
+      platform,
+      customInstructions
+    },
 
-  VIDEO_SCHEMA
+    VIDEO_SCHEMA
 
-);
+  );
 
 
   if (
@@ -1679,52 +1683,9 @@ IMPORTANT REQUIREMENTS:
   }
 
 
-  const rawSceneDetails = generated.scenes
-
-  .slice(0, 30)
-
-  .map((scene, index) => {
-
-    if (typeof scene === "string") {
-
-      return {
-
-        scene: index + 1,
-
-        narration: scene,
-
-        subtitle: scene,
-
-        visual: "",
-
-        duration: 5,
-
-        searchKeywords: ""
-
-      };
-
-    }
-
-
-    return {
-
-      scene: Number(scene.scene) || index + 1,
-
-      duration: Number(scene.duration) || 5,
-
-      visual: String(scene.visual || ""),
-
-      narration: String(scene.narration || ""),
-
-      subtitle: String(scene.subtitle || ""),
-
-      searchKeywords: String(
-        scene.searchKeywords || ""
-      )
-
-    };
-
-  });
+  // =====================================
+  // SCENE DATA NORMALIZATION
+  // =====================================
 
   const rawSceneDetails = generated.scenes
 
@@ -1752,20 +1713,25 @@ IMPORTANT REQUIREMENTS:
 
       }
 
+      const item =
+        scene && typeof scene === "object"
+          ? scene
+          : {};
+
       return {
 
-        scene: Number(scene.scene) || index + 1,
+        scene: Number(item.scene) || index + 1,
 
-        duration: Number(scene.duration) || 5,
+        duration: Number(item.duration) || 5,
 
-        visual: String(scene.visual || ""),
+        visual: String(item.visual || ""),
 
-        narration: String(scene.narration || ""),
+        narration: String(item.narration || ""),
 
-        subtitle: String(scene.subtitle || ""),
+        subtitle: String(item.subtitle || ""),
 
         searchKeywords: String(
-          scene.searchKeywords || ""
+          item.searchKeywords || ""
         )
 
       };
@@ -1773,7 +1739,9 @@ IMPORTANT REQUIREMENTS:
     });
 
 
+  // =====================================
   // NORMALIZE SCENE DURATIONS
+  // =====================================
 
   const sceneDetails = normalizeSceneDurations(
 
@@ -1784,7 +1752,9 @@ IMPORTANT REQUIREMENTS:
   );
 
 
-  // FRONTEND COMPATIBLE NARRATION ARRAY
+  // =====================================
+  // FRONTEND COMPATIBLE NARRATION
+  // =====================================
 
   const scenes = sceneDetails.map(scene =>
 
@@ -1798,6 +1768,10 @@ IMPORTANT REQUIREMENTS:
 
   );
 
+
+  // =====================================
+  // FINAL VIDEO RESPONSE
+  // =====================================
 
   return {
 
@@ -1828,44 +1802,6 @@ IMPORTANT REQUIREMENTS:
   };
 
 }
-
-
-  
-
-      
-
-
-  return {
-
-    ...generated,
-
-    scenes,
-
-    sceneDetails,
-
-    // TOTAL SCENE DURATION 4.4-3
-    sceneDurationTotal: Number(
-
-        sceneDetails.reduce(
-
-            (sum, scene) => sum + scene.duration,
-
-            0
-
-        ).toFixed(1)
-
-    ),
-
-    duration,
-
-    language,
-
-    platform
-
-};
-
-}
-
 
 // =====================================
 // BLOG JSON SCHEMA
