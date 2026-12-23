@@ -884,11 +884,11 @@ async function requestGeminiModel(
 
 }
 
-      })
+              })
 
-    
+      },
 
-    `Gemini API (${model})`,
+      `Gemini API (${model})`,
 
     GEMINI_TIMEOUT,
 
