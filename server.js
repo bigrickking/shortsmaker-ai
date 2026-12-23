@@ -1847,16 +1847,20 @@ const BLOG_SCHEMA = {
 
 };
 
-
 // =====================================
-// AI BLOG GENERATOR
+// AI BLOG GENERATOR 4.5.1
+// ADVANCED GLOBAL SEO BLOG ENGINE
 // =====================================
 
 async function generateBlog(body) {
 
   const topic = String(
-    body.topic || body.prompt || ""
-  ).trim();
+    body.topic ||
+    body.prompt ||
+    body.subject ||
+    ""
+  ).trim().slice(0, 6000);
+
 
   if (!topic) {
 
@@ -1867,77 +1871,394 @@ async function generateBlog(body) {
 
   }
 
+
+  // =====================================
+  // LANGUAGE
+  // =====================================
+
   const language = String(
     body.language || "ko"
-  );
+  ).trim();
+
+
+  // =====================================
+  // SEO KEYWORDS
+  // =====================================
+
+  const keywordInput =
+    body.keywords ??
+    body.keyword ??
+    [];
+
+  const keywords = (
+
+    Array.isArray(keywordInput)
+
+      ? keywordInput
+
+      : String(keywordInput).split(",")
+
+  )
+
+    .map(item =>
+      String(item).trim().slice(0, 80)
+    )
+
+    .filter(Boolean)
+
+    .slice(0, 12);
+
+
+  // =====================================
+  // TARGET AUDIENCE
+  // =====================================
+
+  const audience = String(
+
+    body.audience ||
+    body.targetAudience ||
+    "Global general readers"
+
+  ).slice(0, 200);
+
+
+  // =====================================
+  // WRITING STYLE
+  // =====================================
+
+  const tone = String(
+
+    body.tone ||
+    "Professional, informative and engaging"
+
+  ).slice(0, 200);
+
+
+  // =====================================
+  // ARTICLE LENGTH
+  // =====================================
+
+  const rawLength = String(
+    body.articleLength || "standard"
+  ).toLowerCase();
+
+
+  const articleLength =
+
+    /^(short|brief|짧게|짧은 글)$/i.test(rawLength)
+
+      ? "short"
+
+      : /^(long|detailed|extended|긴 글|상세)$/i.test(rawLength)
+
+        ? "long"
+
+        : "standard";
+
+
+  const lengthGuide = {
+
+    short:
+      "Approximately 500-800 words or equivalent natural length.",
+
+    standard:
+      "Approximately 900-1300 words or equivalent natural length.",
+
+    long:
+      "Approximately 1400-2000 words or equivalent natural length."
+
+  };
+
+
+  // =====================================
+  // TARGET REGION
+  // =====================================
+
+  const region = String(
+
+    body.region ||
+    body.country ||
+    "Global audience"
+
+  ).slice(0, 120);
+
+
+  // =====================================
+  // REFERENCE MATERIAL
+  // =====================================
+
+  const referenceText = String(
+
+    body.referenceText ||
+    body.sourceText ||
+    ""
+
+  ).trim().slice(0, 12000);
+
+
+  // =====================================
+  // ADVANCED BLOG SYSTEM PROMPT
+  // =====================================
 
   const systemPrompt = `
 
-You are SHORTSMAKER AI PRO GLOBAL
-ADVANCED BLOG ENGINE 4.5.
+You are SHORTSMAKER AI PRO GLOBAL.
 
-Create professional, original,
-fact-conscious, SEO-optimized
-global blog content.
+ADVANCED BLOG ENGINE 4.5.1.
 
-IMPORTANT REQUIREMENTS:
+You are an expert global SEO strategist,
+professional journalist, researcher,
+editor and multilingual content creator.
 
-1. Create an attractive SEO title.
+Your mission is to create outstanding,
+original, informative and search-engine
+optimized blog articles.
 
-2. Write a compelling subtitle.
+========================================
+1. PROFESSIONAL TITLE GENERATION
+========================================
 
-3. Produce detailed original content.
+Create an attractive and compelling SEO title.
 
-4. Organize articles with clear headings.
+Requirements:
 
-5. Distinguish verified facts,
-scientific explanations,
-hypotheses and legends.
+- Include the primary keyword naturally.
+- Make the title informative and engaging.
+- Avoid misleading clickbait.
+- Avoid keyword stuffing.
+- Make the title relevant to search intent.
 
-6. Never present established
-scientific explanations as
-unsolved mysteries.
+========================================
+2. SUBTITLE GENERATION
+========================================
 
-7. Never invent historical dates,
-scientific discoveries,
-statistics or quotations.
+Create a meaningful subtitle.
 
-8. Clearly identify uncertain
-or disputed information.
+The subtitle must:
 
-9. Avoid misleading sensationalism.
+- Explain the article's main value.
+- Encourage readers to continue.
+- Complement the main title.
 
-10. Include relevant examples
-and informative explanations.
+========================================
+3. ADVANCED ARTICLE WRITING
+========================================
 
-11. Optimize naturally for SEO.
+Create detailed, original and informative
+professional blog content.
 
-12. Include a useful summary.
+Structure:
 
-13. Generate relevant SEO tags.
+A. Engaging introduction.
 
-14. Write an effective meta description.
+B. Main article sections.
 
-15. Use the requested language
-throughout the entire article.
+C. Detailed explanations and examples.
 
-16. Maintain professional
-journalistic writing quality.
+D. Relevant supporting information.
 
-17. Create original content.
-Never copy existing articles.
+E. Frequently Asked Questions.
 
-18. Return valid JSON only.
+F. Professional conclusion.
 
-19. Preserve the exact required
-BLOG_SCHEMA structure.
+Use clear Markdown headings:
 
-20. Prioritize factual accuracy,
-readability and global audiences.
+## Main Section
+
+### Subsection
+
+Make the article easy to read
+on desktop and mobile devices.
+
+========================================
+4. GLOBAL SEO OPTIMIZATION
+========================================
+
+Optimize the article naturally.
+
+Include:
+
+- Primary keywords.
+- Secondary keywords.
+- Related search terms.
+- Relevant semantic keywords.
+- Search-intent coverage.
+- Natural keyword placement.
+
+Avoid repetitive keywords.
+
+========================================
+5. FACTUAL ACCURACY
+========================================
+
+Distinguish clearly between:
+
+- Verified facts.
+- Scientific explanations.
+- Research findings.
+- Hypotheses.
+- Historical interpretations.
+- Legends and speculation.
+
+Never invent:
+
+- Historical dates.
+- Scientific discoveries.
+- Statistics.
+- Research papers.
+- Expert quotations.
+- Source URLs.
+
+If information is uncertain,
+clearly explain its uncertainty.
+
+Never describe an established
+scientific explanation as an unsolved mystery.
+
+========================================
+6. FAQ GENERATION
+========================================
+
+Include 3-5 useful questions
+and informative answers
+inside the article content.
+
+Questions should reflect
+realistic reader search intent.
+
+========================================
+7. CONTENT QUALITY
+========================================
+
+Requirements:
+
+- Original professional writing.
+- Detailed explanations.
+- Logical organization.
+- Strong readability.
+- Useful information.
+- Engaging storytelling.
+- No unnecessary repetition.
+- No fabricated facts.
+- No copied articles.
+
+========================================
+8. SEO TAG GENERATION
+========================================
+
+Generate 8-15 relevant SEO tags.
+
+Include:
+
+- Main topic.
+- Related topics.
+- Search keywords.
+- Long-tail keyword variations.
+
+Return tags as an array of strings.
+
+Do not include the # symbol.
+
+========================================
+9. META DESCRIPTION
+========================================
+
+Create an attractive search-engine
+meta description.
+
+Requirements:
+
+- Concise and informative.
+- Include the primary keyword naturally.
+- Explain the article's value.
+- Avoid misleading claims.
+
+Aim for approximately
+120-160 characters where appropriate
+for the requested language.
+
+========================================
+10. MULTILINGUAL GENERATION
+========================================
+
+Write ALL output fields
+in the requested language.
+
+Respect the selected language
+and its natural writing conventions.
+
+Do not mix languages unnecessarily.
+
+========================================
+11. ARTICLE LENGTH
+========================================
+
+Follow the requested article length.
+
+Prioritize meaningful information
+over unnecessary repetition.
+
+========================================
+12. REFERENCE MATERIAL
+========================================
+
+If reference material is provided:
+
+- Use it as background information.
+- Do not copy it.
+- Check its internal consistency.
+- Do not automatically assume
+  every supplied claim is true.
+- Correct misleading claims when possible.
+
+========================================
+13. STRICT JSON OUTPUT
+========================================
+
+Return valid JSON only.
+
+Do not include:
+
+- Markdown code fences.
+- Explanations outside JSON.
+- Additional JSON properties.
+
+Preserve this exact structure:
+
+{
+  "title": "SEO optimized title",
+  "subtitle": "Compelling subtitle",
+  "content": "Complete article content",
+  "summary": "Useful article summary",
+  "tags": [
+    "keyword1",
+    "keyword2"
+  ],
+  "metaDescription": "SEO meta description"
+}
+
+All six fields are required.
+
+========================================
+FINAL QUALITY STANDARD
+========================================
+
+Create content suitable for
+a professional international
+blog publishing platform.
+
+Prioritize factual accuracy,
+SEO performance, readability,
+originality and reader value.
 
 `;
 
-  return await generateGeminiJSON(
+
+  // =====================================
+  // GEMINI BLOG GENERATION
+  // =====================================
+
+  const generated = await generateGeminiJSON(
 
     systemPrompt,
 
@@ -1945,9 +2266,145 @@ readability and global audiences.
 
       topic,
 
-      language
+      language,
+
+      keywords,
+
+      audience,
+
+      tone,
+
+      articleLength,
+
+      lengthGuide:
+        lengthGuide[articleLength],
+
+      region,
+
+      referenceText
 
     },
+
+    BLOG_SCHEMA
+
+  );
+
+
+  // =====================================
+  // RESPONSE NORMALIZATION
+  // =====================================
+
+  const title = String(
+    generated.title || ""
+  ).trim();
+
+
+  const subtitle = String(
+    generated.subtitle || ""
+  ).trim();
+
+
+  const content = String(
+    generated.content || ""
+  ).trim();
+
+
+  const summary = String(
+    generated.summary || ""
+  ).trim();
+
+
+  const metaDescription = String(
+
+    generated.metaDescription ||
+    summary.slice(0, 160)
+
+  ).trim().slice(0, 320);
+
+
+  // =====================================
+  // REQUIRED FIELD VALIDATION
+  // =====================================
+
+  if (
+    !title ||
+    !content ||
+    !summary
+  ) {
+
+    throw createError(
+      "AI blog response is missing required content.",
+      502
+    );
+
+  }
+
+
+  // =====================================
+  // SEO TAG NORMALIZATION
+  // =====================================
+
+  const rawTags = Array.isArray(
+    generated.tags
+  )
+
+    ? generated.tags
+
+    : typeof generated.tags === "string"
+
+      ? generated.tags.split(",")
+
+      : [];
+
+
+  const tags = [
+
+    ...new Set(
+
+      rawTags
+
+        .map(tag =>
+          String(tag).trim().slice(0, 80)
+        )
+
+        .filter(Boolean)
+
+    )
+
+  ].slice(0, 20);
+
+
+  // =====================================
+  // FINAL BLOG RESPONSE
+  // =====================================
+
+  return {
+
+    title,
+
+    subtitle,
+
+    content,
+
+    summary,
+
+    tags,
+
+    metaDescription
+
+  };
+
+}
+
+  
+
+  
+
+
+
+
+
+
 
     BLOG_SCHEMA
 
