@@ -2395,23 +2395,7 @@ originality and reader value.
   };
 
 }
-
   
-
-  
-
-
-
-
-
-
-
-    BLOG_SCHEMA
-
-  );
-
-}
-
 
 // =====================================
 // GLOBAL TREND AI 4.4-3
