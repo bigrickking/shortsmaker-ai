@@ -1726,16 +1726,29 @@ IMPORTANT REQUIREMENTS:
 
   });
 
+  const rawSceneDetails = generated.scenes
 
-const sceneDetails = normalizeSceneDurations(
+    .slice(0, 30)
 
-  rawSceneDetails,
+    .map((scene, index) => {
 
-  duration
+      if (typeof scene === "string") {
 
-);
+        return {
 
-      
+          scene: index + 1,
+
+          narration: scene,
+
+          subtitle: scene,
+
+          visual: "",
+
+          duration: 5,
+
+          searchKeywords: ""
+
+        };
 
       }
 
@@ -1758,19 +1771,20 @@ const sceneDetails = normalizeSceneDurations(
       };
 
     });
-sceneDurationTotal: Number(
 
-  sceneDetails.reduce(
 
-    (sum, scene) => sum + scene.duration,
+  // NORMALIZE SCENE DURATIONS
 
-    0
+  const sceneDetails = normalizeSceneDurations(
 
-  ).toFixed(1)
+    rawSceneDetails,
 
-),
+    duration
 
-  // Frontend compatible narration array
+  );
+
+
+  // FRONTEND COMPATIBLE NARRATION ARRAY
 
   const scenes = sceneDetails.map(scene =>
 
@@ -1783,6 +1797,42 @@ sceneDurationTotal: Number(
     ""
 
   );
+
+
+  return {
+
+    ...generated,
+
+    scenes,
+
+    sceneDetails,
+
+    sceneDurationTotal: Number(
+
+      sceneDetails.reduce(
+
+        (sum, scene) => sum + scene.duration,
+
+        0
+
+      ).toFixed(1)
+
+    ),
+
+    duration,
+
+    language,
+
+    platform
+
+  };
+
+}
+
+
+  
+
+      
 
 
   return {
