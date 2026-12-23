@@ -899,6 +899,11 @@ async function generateGeminiJSON(
 // GEMINI MODEL CONNECTION TEST
 // =====================================
 
+// =====================================
+// GEMINI MODEL CONNECTION TEST 4.4-3
+// RELIABLE PRIMARY + FALLBACK VALIDATION
+// =====================================
+
 async function testGeminiModels() {
 
   if (!GEMINI_API_KEY) {
@@ -910,7 +915,6 @@ async function testGeminiModels() {
 
   }
 
-
   const TEST_SCHEMA = {
 
     type: "object",
@@ -919,20 +923,12 @@ async function testGeminiModels() {
 
       ok: {
         type: "boolean"
-      },
-
-      model: {
-        type: "string"
       }
 
     },
 
     required: [
-
-      "ok",
-
-      "model"
-
+      "ok"
     ]
 
   };
@@ -948,10 +944,14 @@ async function testGeminiModels() {
   ];
 
 
-  if (
-    GEMINI_FALLBACK_MODEL &&
-    GEMINI_FALLBACK_MODEL !== GEMINI_MODEL
-  ) {
+  const fallbackConfigured =
+
+    Boolean(GEMINI_FALLBACK_MODEL) &&
+
+    GEMINI_FALLBACK_MODEL !== GEMINI_MODEL;
+
+
+  if (fallbackConfigured) {
 
     targets.push({
 
@@ -977,26 +977,22 @@ async function testGeminiModels() {
 
         target.model,
 
-        "Return one JSON object with ok=true and the exact requested model name.",
+        'Return exactly one JSON object: {"ok": true}. Do not include markdown or additional text.',
 
         {
-
-          task: "Gemini connection test",
-
-          expectedModel: target.model
-
+          task: "Gemini API connection test"
         },
 
         TEST_SCHEMA,
 
-GEMINI_RETRY_ATTEMPTS
+        GEMINI_RETRY_ATTEMPTS
 
       );
 
 
       if (
-        output.ok !== true ||
-        output.model !== target.model
+        !output ||
+        output.ok !== true
       ) {
 
         throw createError(
@@ -1056,9 +1052,7 @@ GEMINI_RETRY_ATTEMPTS
 
   const fallbackSuccess =
 
-    !GEMINI_FALLBACK_MODEL ||
-
-    GEMINI_FALLBACK_MODEL === GEMINI_MODEL ||
+    !fallbackConfigured ||
 
     Boolean(fallback?.success);
 
@@ -1077,7 +1071,9 @@ GEMINI_RETRY_ATTEMPTS
       Boolean(primary?.success),
 
     fallbackModel:
-      GEMINI_FALLBACK_MODEL || null,
+      fallbackConfigured
+        ? GEMINI_FALLBACK_MODEL
+        : null,
 
     fallbackSuccess,
 
@@ -1086,7 +1082,6 @@ GEMINI_RETRY_ATTEMPTS
   };
 
 }
-
 
 // =====================================
 // VIDEO JSON SCHEMA
@@ -1574,11 +1569,24 @@ async function searchTrends(body) {
     );
   }
 
-  const parsedViews = Number(body.minViews);
+  const rawMinViews = body.minViews;
 
-  const minViews = Number.isFinite(parsedViews)
-    ? Math.max(0, parsedViews)
-    : 100000;
+const parsedViews =
+
+  rawMinViews === undefined ||
+  rawMinViews === null ||
+  String(rawMinViews).trim() === ""
+
+    ? NaN
+
+    : Number(rawMinViews);
+
+
+const minViews = Number.isFinite(parsedViews)
+
+  ? Math.max(0, Math.floor(parsedViews))
+
+  : 100000;
 
   const parsedMax = Number(body.maxResults);
 
