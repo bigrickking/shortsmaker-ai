@@ -1735,23 +1735,7 @@ const sceneDetails = normalizeSceneDurations(
 
 );
 
-      if (typeof scene === "string") {
-
-        return {
-
-          scene: index + 1,
-
-          narration: scene,
-
-          subtitle: scene,
-
-          visual: "",
-
-          duration: 5,
-
-          searchKeywords: ""
-
-        };
+      
 
       }
 
