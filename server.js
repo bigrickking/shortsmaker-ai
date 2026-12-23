@@ -37,7 +37,16 @@ function readEnvInt(name, fallback, min, max) {
   );
 
 }
+// =====================================
+// YOUTUBE TREND QUERY LIMIT 4.4-4
+// =====================================
 
+const MAX_TREND_QUERIES = readEnvInt(
+  "YOUTUBE_MAX_QUERIES_PER_REQUEST",
+  4,
+  1,
+  4
+);
 
 // Primary Gemini Model
 
@@ -2137,7 +2146,7 @@ const hasPageTokenRequest =
 
   queries = [...new Set(
     queries.map(q => q.trim().slice(0, 100))
-  )].slice(0, 4);
+    )].slice(0, MAX_TREND_QUERIES);
 
 
   // =====================================
