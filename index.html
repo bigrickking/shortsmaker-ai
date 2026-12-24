@@ -2811,9 +2811,17 @@ function downloadBlob(blob,name){
 
  a.href=url;
  a.download=name;
+ a.style.display="none";
+
+ document.body.appendChild(a);
+
  a.click();
 
- setTimeout(()=>URL.revokeObjectURL(url),1000);
+ a.remove();
+
+ setTimeout(()=>{
+  URL.revokeObjectURL(url);
+ },5000);
 
 }
 
@@ -2859,7 +2867,8 @@ populateLanguages();
 
 applyLanguageDirection();
 
-document.getElementById("language")
+document.getElementById("language").value=
+ normalizeLanguage(data.language||"ko-KR");
 .addEventListener("change",applyLanguageDirection);
 
 document.getElementById("blogLanguage")
