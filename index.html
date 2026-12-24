@@ -2454,72 +2454,239 @@ async function searchTrends(){
 
 
 // ==========================================
-// PROJECT MANAGEMENT 4.2
-// COMPLETE PROJECT SAVE
+// PROJECT MANAGEMENT 4.3
+// COMPLETE GLOBAL PROJECT RESTORE
 // ==========================================
 
-function projectData(){
+document.getElementById("projectFile")
+.addEventListener("change",async e=>{
 
- return {
+ const file=e.target.files[0];
 
-  version:"4.2",
+ if(!file)return;
 
-  scenes,
+ try{
 
-  topic:
-   document.getElementById("topic").value,
+  // FILE VALIDATION
 
-  language:
-   document.getElementById("language").value,
+  if(file.size>5*1024*1024){
 
-  style:
-   document.getElementById("style").value,
+   throw new Error(
+    "프로젝트 파일은 5MB 이하만 불러올 수 있습니다."
+   );
 
-  // AI CUSTOM GENERATION REQUEST
-  generationRequest:
-   document.getElementById("generationRequest").value,
+  }
 
-  // VIDEO SETTINGS
-  videoLength:
-   document.getElementById("videoLength").value,
+  const data=JSON.parse(await file.text());
 
-  duration:
-   document.getElementById("duration").value,
+  if(!data||typeof data!=="object"||Array.isArray(data)){
 
-  // BLOG SETTINGS
-  blogLanguage:
-   document.getElementById("blogLanguage").value,
+   throw new Error("잘못된 프로젝트 파일입니다.");
 
-  blogTitle:
-   document.getElementById("blogTitle").value,
+  }
 
-  blogTopic:
-   document.getElementById("blogTopic").value,
+  // 1. GLOBAL TREND
 
-  blogContent:
-   document.getElementById("blogContent").value,
+  document.getElementById("trendTopic").value=
+   data.trendTopic||"";
 
-  // PUBLISH SETTINGS
-  publishTitle:
-   document.getElementById("publishTitle").value,
+  document.getElementById("viewFilter").value=
+   ["100000","500000","1000000","10000000"]
+   .includes(String(data.viewFilter))
+    ?String(data.viewFilter)
+    :"100000";
 
-  publishText:
-   document.getElementById("publishText").value,
+  document.getElementById("trendPlatform").value=
+   data.trendPlatform||"YouTube";
 
-  hashtags:
-   document.getElementById("hashtags").value,
+  // 2. VIDEO SCENES
 
-  scheduleTime:
-   document.getElementById("scheduleTime").value,
+  scenes=Array.isArray(data.scenes)
+   ?data.scenes.slice(0,200).map((scene,index)=>
+     normalizeScene(scene,index)
+    )
+   :[];
 
-  platforms:
-   Array.from(
-    document.querySelectorAll(".platformCheck:checked")
-   ).map(el=>el.value)
+  // 3. VIDEO SETTINGS
 
- };
+  document.getElementById("topic").value=
+   data.topic||"";
 
-}
+  document.getElementById("language").value=
+   normalizeLanguage(data.language||"ko-KR");
+
+  const validStyles=[
+   "viral",
+   "story",
+   "documentary",
+   "shopping",
+   "education",
+   "news",
+   "entertainment"
+  ];
+
+  document.getElementById("style").value=
+   validStyles.includes(data.style)
+    ?data.style
+    :"viral";
+
+  document.getElementById("generationRequest").value=
+   typeof data.generationRequest==="string"
+    ?data.generationRequest.slice(0,4000)
+    :"";
+
+  document.getElementById("videoLength").value=
+   ["15","30","45","60","90"]
+   .includes(String(data.videoLength))
+    ?String(data.videoLength)
+    :"30";
+
+  document.getElementById("duration").value=
+   ["2","3","4","5"]
+   .includes(String(data.duration))
+    ?String(data.duration)
+    :"3";
+
+  // 4. BLOG SETTINGS
+
+  document.getElementById("blogLanguage").value=
+   normalizeLanguage(data.blogLanguage||"ko-KR");
+
+  document.getElementById("blogTitle").value=
+   data.blogTitle||"";
+
+  document.getElementById("blogTopic").value=
+   data.blogTopic||"";
+
+  document.getElementById("blogContent").value=
+   data.blogContent||"";
+
+  // 5. PUBLISH SETTINGS
+
+  document.getElementById("publishTitle").value=
+   data.publishTitle||"";
+
+  document.getElementById("publishText").value=
+   data.publishText||"";
+
+  document.getElementById("hashtags").value=
+   data.hashtags||"";
+
+  document.getElementById("scheduleTime").value=
+   data.scheduleTime||"";
+
+  // 6. RESTORE PLATFORMS
+
+  const selectedPlatforms=new Set(
+   Array.isArray(data.platforms)
+    ?data.platforms
+    :[]
+  );
+
+  document.querySelectorAll(".platformCheck")
+  .forEach(el=>{
+
+   el.checked=selectedPlatforms.has(el.value);
+
+  });
+
+  // 7. RESTORE AFFILIATE PRODUCTS
+
+  if(Array.isArray(data.affiliates)){
+
+   const validAffiliates=[];
+
+   data.affiliates.slice(0,500).forEach(item=>{
+
+    if(
+     !item||
+     typeof item.name!=="string"||
+     typeof item.url!=="string"||
+     !item.name.trim()
+    ){
+     return;
+    }
+
+    try{
+
+     const url=new URL(item.url);
+
+     if(
+      url.protocol==="https:"||
+      url.protocol==="http:"
+     ){
+
+      validAffiliates.push({
+
+       name:item.name.trim().slice(0,200),
+
+       url:url.href
+
+      });
+
+     }
+
+    }catch(error){}
+
+   });
+
+   localStorage.setItem(
+    "affiliates",
+    JSON.stringify(validAffiliates)
+   );
+
+  }
+
+  // 8. RESTORE LANGUAGE DIRECTION
+
+  applyLanguageDirection();
+
+  // 9. RESTORE SCENES
+
+  drawScenes();
+
+  // 10. RESTORE AFFILIATE DISPLAY
+
+  showAffiliates();
+
+  // 11. COMPLETE
+
+  alert(
+   "SHORTSMAKER PROJECT RESTORE COMPLETE!\n\n"+
+   "Version: "+(data.version||"Legacy")+"\n\n"+
+   "GLOBAL TREND 설정 복원 완료\n"+
+   "AI VIDEO 설정 복원 완료\n"+
+   "AI CUSTOM REQUEST 복원 완료\n"+
+   "VIDEO SCENES 복원 완료\n"+
+   "BLOG SETTINGS 복원 완료\n"+
+   "PUBLISH SETTINGS 복원 완료\n"+
+   "MONEY ENGINE 상품 복원 완료"
+  );
+
+ }catch(error){
+
+  console.error(
+   "PROJECT RESTORE ERROR:",
+   error
+  );
+
+  alert(
+   "프로젝트 불러오기 실패\n\n"+
+   error.message
+  );
+
+ }finally{
+
+  e.target.value="";
+
+ }
+
+});
+
+// ==========================================
+// END PROJECT MANAGEMENT 4.3
+// ==========================================
+
 
 // ==========================================
 // END PROJECT MANAGEMENT 4.2
@@ -2536,11 +2703,6 @@ function saveProject(){
 
 }
 
-// ==========================================
-// PROJECT MANAGEMENT 4.2
-// COMPLETE PROJECT RESTORE
-// ==========================================
-
 document.getElementById("projectFile")
 .addEventListener("change",async e=>{
 
@@ -2556,6 +2718,7 @@ document.getElementById("projectFile")
   if(!data || typeof data!=="object"){
    throw new Error("잘못된 프로젝트 파일입니다.");
   }
+
 
   // =====================================
   // 1. VIDEO SCENES
