@@ -411,9 +411,18 @@ placeholder="작성할 블로그 주제">
 <label>콘텐츠 언어 (50개)</label>
 <select id="blogLanguage"></select>
 
-<button class="primary" onclick="generateBlog()">
-✍️ 블로그 콘텐츠 작성
+<button
+ id="generateBlogButton"
+ class="primary"
+ onclick="generateBlog()">
+
+✍️ Gemini AI 블로그 콘텐츠 작성
+
 </button>
+
+<p id="blogStatus" class="status">
+Gemini AI 블로그 생성 준비 완료
+</p>
 
 <textarea id="blogContent"
 placeholder="블로그 글이 여기에 생성됩니다."></textarea>
@@ -1667,23 +1676,31 @@ async function renderVideo(){
 }
 
 // ==========================================
-// GEMINI AI BLOG GENERATOR
-// SHORTSMAKER AI PRO GLOBAL 4.0
+// GEMINI AI BLOG GENERATOR 4.5.2
+// STABILITY UPGRADE
 // ==========================================
 
 async function generateBlog(){
 
- const topic=document.getElementById("blogTopic").value.trim();
+ const topic=document
+  .getElementById("blogTopic")
+  .value.trim();
 
- const output=document.getElementById("blogContent");
+ const output=document
+  .getElementById("blogContent");
 
- const titleInput=document.getElementById("blogTitle");
+ const titleInput=document
+  .getElementById("blogTitle");
 
- const endpoint=(localStorage.getItem("apiEndpoint")||"")
- .trim()
- .replace(/\/+$/,"");
+ const status=document
+  .getElementById("blogStatus");
 
- // 주제 확인
+ const button=document
+  .getElementById("generateBlogButton");
+
+ if(window.__shortsmakerBlogBusy){
+  return;
+ }
 
  if(!topic){
 
@@ -1693,55 +1710,99 @@ async function generateBlog(){
 
  }
 
- // 서버 주소 확인
+ let endpoint="";
 
- if(!endpoint){
+ try{
 
-  output.value="Railway 서버 주소를 먼저 설정하세요.";
+  const rawEndpoint=(
+   document.getElementById("apiEndpoint").value||
+   localStorage.getItem("apiEndpoint")||
+   ""
+  ).trim();
 
-  alert("API SETTINGS에서 서버 주소를 설정하세요.");
+  if(!rawEndpoint){
+
+   throw new Error("Railway 서버 주소가 없습니다.");
+
+  }
+
+  const url=new URL(rawEndpoint);
+
+  if(!["http:","https:"].includes(url.protocol)){
+
+   throw new Error("올바르지 않은 서버 주소입니다.");
+
+  }
+
+  endpoint=url.href.replace(/\/+$/,"");
+
+ }catch(error){
+
+  status.textContent=
+   "❌ 서버 설정 오류: "+error.message;
 
   return;
 
  }
 
- // 생성 시작
+ // 중복 요청 방지
 
- output.value="Gemini AI가 블로그를 작성하고 있습니다...";
+ window.__shortsmakerBlogBusy=true;
+
+ button.disabled=true;
+
+ button.textContent="⏳ Gemini AI 작성 중...";
+
+ status.textContent=
+  "Gemini AI가 글로벌 블로그를 작성하고 있습니다.";
+
+ const controller=new AbortController();
+
+ const timeout=setTimeout(
+  ()=>controller.abort(),
+  150000
+ );
 
  try{
 
-  // Gemini 서버 요청
+  const response=await fetch(
+   endpoint+"/api/blog",
+   {
 
-  const response=await fetch(endpoint+"/api/blog",{
+    method:"POST",
 
-   method:"POST",
+    headers:{
+     "Content-Type":"application/json",
+     "Accept":"application/json"
+    },
 
-   headers:{
-    "Content-Type":"application/json"
-   },
+    body:JSON.stringify({
 
-   body:JSON.stringify({
+     topic:topic,
 
-    topic:topic,
+     language:
+      document.getElementById("blogLanguage").value
 
-    language:document.getElementById("blogLanguage").value
+    }),
 
-   })
+    signal:controller.signal
 
-  });
+   }
+  );
 
-  // 서버 응답 확인
+  const raw=await response.text();
 
   let data;
 
   try{
 
-   data=await response.json();
+   data=JSON.parse(raw);
 
   }catch(error){
 
-   throw new Error("서버 응답을 읽을 수 없습니다.");
+   throw new Error(
+    "서버 JSON 응답 오류: "+raw.slice(0,200)
+   );
 
   }
 
@@ -1750,12 +1811,15 @@ async function generateBlog(){
    throw new Error(
     data.error||
     data.message||
-    "Gemini API 서버 요청 실패"
+    "HTTP "+response.status
    );
 
   }
 
-  if(data.success===false){
+  if(
+   data.success===false||
+   data.ok===false
+  ){
 
    throw new Error(
     data.error||
@@ -1765,30 +1829,74 @@ async function generateBlog(){
 
   }
 
-  // 응답 데이터 분석
+  // 다양한 응답 구조 지원
 
-  const result=data.data||data.result||data;
+  const result=
+   data.data||
+   data.result||
+   data.output||
+   data;
 
-  const content=
-   result.content||
-   result.text||
-   result.blog||
-   data.content||
-   data.text;
+  let content=
+   typeof result==="string"
+    ?result
+    :(
+      result.content||
+      result.text||
+      result.blog||
+      result.article||
+      result.markdown||
+      data.content||
+      data.text||
+      ""
+     );
 
-  if(typeof content!=="string"||!content.trim()){
+  // 객체형 콘텐츠 처리
 
-   throw new Error("Gemini AI 콘텐츠가 반환되지 않았습니다.");
+  if(content&&typeof content==="object"){
+
+   content=
+    content.text||
+    content.content||
+    "";
 
   }
 
-  // 제목 출력
+  // 배열형 콘텐츠 처리
 
-  const title=result.title||topic;
+  if(Array.isArray(content)){
+
+   content=content
+    .map(item=>
+     typeof item==="string"
+      ?item
+      :JSON.stringify(item)
+    )
+    .join("\n\n");
+
+  }
+
+  if(
+   typeof content!=="string"||
+   !content.trim()
+  ){
+
+   throw new Error(
+    "Gemini AI에서 블로그 본문을 반환하지 않았습니다."
+   );
+
+  }
+
+  // 제목 처리
+
+  const title=
+   result.title||
+   data.title||
+   topic;
 
   titleInput.value=title;
 
-  // 블로그 본문 출력
+  // 최종 블로그 작성
 
   let blogText=title+"\n\n";
 
@@ -1798,49 +1906,77 @@ async function generateBlog(){
 
   }
 
-  blogText+=content;
+  blogText+=content.trim();
 
-  // 요약 추가
+  // 요약
 
   if(result.summary){
 
-   blogText+="\n\n[핵심 요약]\n"+result.summary;
+   blogText+=
+    "\n\n[핵심 요약]\n"+
+    result.summary;
 
   }
 
-  // 해시태그 추가
+  // 태그
 
-  if(Array.isArray(result.tags)){
+  const tags=
+   result.tags||
+   data.tags;
 
-   blogText+="\n\n[해시태그]\n"+result.tags.join(" ");
+  if(Array.isArray(tags)){
+
+   blogText+=
+    "\n\n[해시태그]\n"+
+    tags.join(" ");
 
   }
 
   output.value=blogText;
 
-  console.log("Gemini AI Blog Generation Success");
+  status.textContent=
+   "✅ Gemini AI 블로그 생성 성공";
 
-  alert("Gemini AI 블로그 생성이 완료되었습니다.");
+  console.log(
+   "SHORTSMAKER BLOG SUCCESS",
+   {
+    topic,
+    language:document.getElementById("blogLanguage").value
+   }
+  );
 
  }catch(error){
 
-  console.error("Gemini Blog Error:",error);
+  console.error(
+   "SHORTSMAKER BLOG ERROR:",
+   error
+  );
 
-  output.value=
-   "GEMINI AI BLOG GENERATION FAILED\n\n"+
-   "오류 내용: "+error.message+
-   "\n\n"+
-   "확인 사항:\n"+
-   "1. Railway 서버 상태\n"+
-   "2. GEMINI_API_KEY 환경변수\n"+
-   "3. /api/blog API 연결\n"+
-   "4. Gemini API 응답 상태";
+  status.textContent=
+   error.name==="AbortError"
+    ?"❌ 서버 응답 시간 초과. 다시 시도하세요."
+    :"❌ 블로그 생성 실패: "+error.message;
+
+ }finally{
+
+  clearTimeout(timeout);
+
+  window.__shortsmakerBlogBusy=false;
+
+  button.disabled=false;
+
+  button.textContent=
+   "✍️ Gemini AI 블로그 콘텐츠 작성";
 
  }
 
 }
 
+// ==========================================
+// END GEMINI BLOG GENERATOR 4.5.2
+// ==========================================
  
+  
 // ==========================================
 // END GEMINI AI BLOG GENERATOR
 // ==========================================
@@ -3190,14 +3326,18 @@ const savedEndpoint=String(
  localStorage.getItem("apiEndpoint")||""
 ).trim();
 
-const isOldServer=
- savedEndpoint.includes("shortsmaker-ai-production") &&
- !savedEndpoint.includes("6fd2ea51");
-
 const activeEndpoint=
- (!savedEndpoint||isOldServer)
- ?DEFAULT_API_ENDPOINT
- :savedEndpoint.replace(/\/+$/,"");
+ savedEndpoint
+ ?savedEndpoint.replace(/\/+$/,"")
+ :DEFAULT_API_ENDPOINT;
+
+document.getElementById("apiEndpoint").value=
+ activeEndpoint;
+
+localStorage.setItem(
+ "apiEndpoint",
+ activeEndpoint
+);
 
 document.getElementById("apiEndpoint").value=
  activeEndpoint;
