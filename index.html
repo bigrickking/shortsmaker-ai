@@ -2453,25 +2453,77 @@ async function searchTrends(){
 // ==========================================
 
 
-// PROJECT MANAGEMENT
+// ==========================================
+// PROJECT MANAGEMENT 4.2
+// COMPLETE PROJECT SAVE
+// ==========================================
 
 function projectData(){
 
  return {
-  version:"4.1",
+
+  version:"4.2",
+
   scenes,
-  topic:document.getElementById("topic").value,
-  language:document.getElementById("language").value,
-  style:document.getElementById("style").value,
-  blogTitle:document.getElementById("blogTitle").value,
-  blogTopic:document.getElementById("blogTopic").value,
-  blogContent:document.getElementById("blogContent").value,
-  publishTitle:document.getElementById("publishTitle").value,
-  publishText:document.getElementById("publishText").value,
-  hashtags:document.getElementById("hashtags").value
+
+  topic:
+   document.getElementById("topic").value,
+
+  language:
+   document.getElementById("language").value,
+
+  style:
+   document.getElementById("style").value,
+
+  // AI CUSTOM GENERATION REQUEST
+  generationRequest:
+   document.getElementById("generationRequest").value,
+
+  // VIDEO SETTINGS
+  videoLength:
+   document.getElementById("videoLength").value,
+
+  duration:
+   document.getElementById("duration").value,
+
+  // BLOG SETTINGS
+  blogLanguage:
+   document.getElementById("blogLanguage").value,
+
+  blogTitle:
+   document.getElementById("blogTitle").value,
+
+  blogTopic:
+   document.getElementById("blogTopic").value,
+
+  blogContent:
+   document.getElementById("blogContent").value,
+
+  // PUBLISH SETTINGS
+  publishTitle:
+   document.getElementById("publishTitle").value,
+
+  publishText:
+   document.getElementById("publishText").value,
+
+  hashtags:
+   document.getElementById("hashtags").value,
+
+  scheduleTime:
+   document.getElementById("scheduleTime").value,
+
+  platforms:
+   Array.from(
+    document.querySelectorAll(".platformCheck:checked")
+   ).map(el=>el.value)
+
  };
 
 }
+
+// ==========================================
+// END PROJECT MANAGEMENT 4.2
+// ==========================================
 
 function saveProject(){
 
@@ -2484,7 +2536,13 @@ function saveProject(){
 
 }
 
-document.getElementById("projectFile").addEventListener("change",async e=>{
+// ==========================================
+// PROJECT MANAGEMENT 4.2
+// COMPLETE PROJECT RESTORE
+// ==========================================
+
+document.getElementById("projectFile")
+.addEventListener("change",async e=>{
 
  const file=e.target.files[0];
 
@@ -2494,29 +2552,137 @@ document.getElementById("projectFile").addEventListener("change",async e=>{
 
   const data=JSON.parse(await file.text());
 
-  scenes=Array.isArray(data.scenes)?data.scenes:[];
+  // 프로젝트 데이터 확인
+  if(!data || typeof data!=="object"){
+   throw new Error("잘못된 프로젝트 파일입니다.");
+  }
 
-  document.getElementById("topic").value=data.topic||"";
-  document.getElementById("language").value=data.language||"ko";
-  document.getElementById("style").value=data.style||"viral";
-  document.getElementById("blogTitle").value=data.blogTitle||"";
-  document.getElementById("blogTopic").value=data.blogTopic||"";
-  document.getElementById("blogContent").value=data.blogContent||"";
-  document.getElementById("publishTitle").value=data.publishTitle||"";
-  document.getElementById("publishText").value=data.publishText||"";
-  document.getElementById("hashtags").value=data.hashtags||"";
+  // =====================================
+  // 1. VIDEO SCENES
+  // =====================================
+
+  scenes=Array.isArray(data.scenes)
+   ?data.scenes:[ ];
+
+  // =====================================
+  // 2. VIDEO SETTINGS
+  // =====================================
+
+  document.getElementById("topic").value=
+   data.topic||"";
+
+  document.getElementById("language").value=
+   normalizeLanguage(data.language||"ko-KR");
+
+  document.getElementById("style").value=
+   data.style||"viral";
+
+  document.getElementById("videoLength").value=
+   data.videoLength||"30";
+
+  document.getElementById("duration").value=
+   data.duration||"3";
+
+  // =====================================
+  // 3. AI CUSTOM GENERATION REQUEST
+  // =====================================
+
+  document.getElementById("generationRequest").value=
+   data.generationRequest||"";
+
+  // =====================================
+  // 4. BLOG SETTINGS
+  // =====================================
+
+  document.getElementById("blogLanguage").value=
+   normalizeLanguage(data.blogLanguage||"ko-KR");
+
+  document.getElementById("blogTitle").value=
+   data.blogTitle||"";
+
+  document.getElementById("blogTopic").value=
+   data.blogTopic||"";
+
+  document.getElementById("blogContent").value=
+   data.blogContent||"";
+
+  // =====================================
+  // 5. PUBLISH SETTINGS
+  // =====================================
+
+  document.getElementById("publishTitle").value=
+   data.publishTitle||"";
+
+  document.getElementById("publishText").value=
+   data.publishText||"";
+
+  document.getElementById("hashtags").value=
+   data.hashtags||"";
+
+  document.getElementById("scheduleTime").value=
+   data.scheduleTime||"";
+
+  // =====================================
+  // 6. RESTORE SELECTED PLATFORMS
+  // =====================================
+
+  const selectedPlatforms=new Set(
+   Array.isArray(data.platforms)
+    ?data.platforms:[]
+  );
+
+  document.querySelectorAll(".platformCheck")
+  .forEach(el=>{
+
+   el.checked=selectedPlatforms.has(el.value);
+
+  });
+
+  // =====================================
+  // 7. RESTORE LANGUAGE DIRECTION
+  // =====================================
+
+  applyLanguageDirection();
+
+  // =====================================
+  // 8. RESTORE SCENE EDITOR
+  // =====================================
 
   drawScenes();
 
-  alert("프로젝트 불러오기 완료");
+  // =====================================
+  // 9. COMPLETE
+  // =====================================
+
+  alert(
+   "✅ SHORTSMAKER 프로젝트 복원 완료!\n\n"+
+   "영상 설정, AI 지시사항, 장면, 블로그,\n"+
+   "게시 플랫폼 설정을 불러왔습니다."
+  );
 
  }catch(error){
 
-  alert("프로젝트 파일을 읽을 수 없습니다.");
+  console.error("PROJECT RESTORE ERROR:",error);
+
+  alert(
+   "❌ 프로젝트 불러오기 실패\n\n"+
+   error.message
+  );
+
+ }finally{
+
+  // 같은 파일도 다시 선택할 수 있도록 초기화
+  e.target.value="";
 
  }
 
 });
+
+// ==========================================
+// END PROJECT MANAGEMENT 4.2
+// ========================================== 
+
+
 // ==========================================
 // RAILWAY SERVER CONNECTION TEST
 // SHORTSMAKER AI PRO GLOBAL 4.2
@@ -2865,11 +3031,13 @@ localStorage.setItem(
 
 populateLanguages();
 
-applyLanguageDirection();
-
-document.getElementById("language").value=
- normalizeLanguage(data.language||"ko-KR");
+document.getElementById("language")
 .addEventListener("change",applyLanguageDirection);
+
+document.getElementById("blogLanguage")
+.addEventListener("change",applyLanguageDirection);
+
+applyLanguageDirection();
 
 document.getElementById("blogLanguage")
 .addEventListener("change",applyLanguageDirection);
