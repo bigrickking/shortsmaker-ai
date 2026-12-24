@@ -2340,8 +2340,9 @@ originality and reader value.
 
   }
   
-  // =====================================
-  // SEO TAG NORMALIZATION
+   // =====================================
+  // SEO TAG NORMALIZATION 4.5.2
+  // ADVANCED TAG CLEANUP
   // =====================================
 
   const rawTags = Array.isArray(
@@ -2357,19 +2358,66 @@ originality and reader value.
       : [];
 
 
-  const tags = [
+  // TAG FALLBACK SOURCES
 
-    ...new Set(
+  const tagCandidates = [
 
-      rawTags
+    ...rawTags,
 
-        .map(tag =>
-          String(tag).trim().slice(0, 80)
-        )
+    ...keywords,
 
-        .filter(Boolean)
+    topic,
 
-    )
+    ...topic.split(/[\s,，、;|/]+/)
+
+  ];
+
+
+  // CASE-INSENSITIVE DUPLICATE REMOVAL
+
+  const seenTags = new Set();
+
+  const tags = [];
+
+
+  for (const item of tagCandidates) {
+
+    const tag = String(item ?? "")
+
+      .replace(/^#+/, "")
+
+      .replace(/\s+/g, " ")
+
+      .trim()
+
+      .slice(0, 80);
+
+
+    const normalizedTag = tag.toLowerCase();
+
+
+    if (
+      !tag ||
+      seenTags.has(normalizedTag)
+    ) {
+
+      continue;
+
+    }
+
+
+    seenTags.add(normalizedTag);
+
+    tags.push(tag);
+
+
+    if (tags.length >= 15) {
+
+      break;
+
+    }
+
+  }
 
   ].slice(0, 15);
 
