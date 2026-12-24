@@ -2687,12 +2687,134 @@ document.getElementById("projectFile")
 // END PROJECT MANAGEMENT 4.3
 // ==========================================
 
+// ==========================================
+// PROJECT DATA 4.3
+// COMPLETE GLOBAL PROJECT SAVE
+// ==========================================
 
+function projectData(){
+
+ let affiliates=[];
+
+ try{
+
+  const saved=JSON.parse(
+   localStorage.getItem("affiliates")||"[]"
+  );
+
+  affiliates=Array.isArray(saved)?saved:[];
+
+ }catch(error){
+
+  affiliates=[];
+
+ }
+
+ return {
+
+  // PROJECT INFORMATION
+
+  projectName:"SHORTSMAKER AI PRO GLOBAL",
+
+  version:"4.3",
+
+  savedAt:new Date().toISOString(),
+
+  // 1. GLOBAL TREND
+
+  trendTopic:
+   document.getElementById("trendTopic").value,
+
+  viewFilter:
+   document.getElementById("viewFilter").value,
+
+  trendPlatform:
+   document.getElementById("trendPlatform").value,
+
+  // 2. AI VIDEO SETTINGS
+
+  topic:
+   document.getElementById("topic").value,
+
+  language:
+   document.getElementById("language").value,
+
+  style:
+   document.getElementById("style").value,
+
+  videoLength:
+   document.getElementById("videoLength").value,
+
+  generationRequest:
+   document.getElementById("generationRequest").value,
+
+  duration:
+   document.getElementById("duration").value,
+
+  // 3. VIDEO SCENES
+
+  scenes:scenes.map((scene,index)=>
+   normalizeScene(scene,index)
+  ),
+
+  // 4. BLOG SETTINGS
+
+  blogLanguage:
+   document.getElementById("blogLanguage").value,
+
+  blogTitle:
+   document.getElementById("blogTitle").value,
+
+  blogTopic:
+   document.getElementById("blogTopic").value,
+
+  blogContent:
+   document.getElementById("blogContent").value,
+
+  // 5. PUBLISH SETTINGS
+
+  publishTitle:
+   document.getElementById("publishTitle").value,
+
+  publishText:
+   document.getElementById("publishText").value,
+
+  hashtags:
+   document.getElementById("hashtags").value,
+
+  scheduleTime:
+   document.getElementById("scheduleTime").value,
+
+  platforms:Array.from(
+   document.querySelectorAll(".platformCheck:checked")
+  ).map(el=>el.value),
+
+  // 6. MONEY ENGINE
+
+  affiliates:affiliates,
+
+  // 7. API SETTINGS
+
+  apiEndpoint:
+   document.getElementById("apiEndpoint").value.trim()
+
+ };
+
+}
+
+// ==========================================
+// END PROJECT DATA 4.3
+// ==========================================
+ 
 // ==========================================
 // END PROJECT MANAGEMENT 4.2
 // ==========================================
 
-function saveProject(){
+
+ 
+ 
+ 
+ function saveProject(){
 
  const blob=new Blob(
   [JSON.stringify(projectData(),null,2)],
