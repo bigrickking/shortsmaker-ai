@@ -2321,15 +2321,16 @@ originality and reader value.
 
   ).trim().slice(0, 320);
 
-
   // =====================================
-  // REQUIRED FIELD VALIDATION
+  // REQUIRED FIELD VALIDATION 4.5.2
   // =====================================
 
   if (
     !title ||
+    !subtitle ||
     !content ||
-    !summary
+    !summary ||
+    !metaDescription
   ) {
 
     throw createError(
@@ -2338,8 +2339,7 @@ originality and reader value.
     );
 
   }
-
-
+  
   // =====================================
   // SEO TAG NORMALIZATION
   // =====================================
@@ -2371,7 +2371,7 @@ originality and reader value.
 
     )
 
-  ].slice(0, 20);
+  ].slice(0, 15);
 
 
   // =====================================
