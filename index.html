@@ -2636,7 +2636,47 @@ document.getElementById("projectFile")
    );
 
   }
+// =====================================
+// 8. RESTORE API SETTINGS
+// =====================================
 
+if(
+ typeof data.apiEndpoint==="string" &&
+ data.apiEndpoint.trim()
+){
+
+ const endpoint=data.apiEndpoint
+  .trim()
+  .replace(/\/+$/,"");
+
+ try{
+
+  const url=new URL(endpoint);
+
+  if(
+   !["http:","https:"].includes(url.protocol)
+  ){
+   throw new Error("Invalid API URL");
+  }
+
+  document.getElementById("apiEndpoint").value=
+   endpoint;
+
+  localStorage.setItem(
+   "apiEndpoint",
+   endpoint
+  );
+
+ }catch(error){
+
+  console.warn(
+   "API endpoint restore skipped:",
+   error.message
+  );
+
+ }
+
+}
   // 8. RESTORE LANGUAGE DIRECTION
 
   applyLanguageDirection();
