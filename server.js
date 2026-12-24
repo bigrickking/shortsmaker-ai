@@ -1080,17 +1080,17 @@ async function generateGeminiJSON(
 
       const parsed = await requestGeminiModel(
 
-        model,
+  model,
 
-        systemPrompt,
+  systemPrompt,
 
-        userData,
+  userData,
 
-        schema,
+  schema,
 
-        GEMINI_RETRY_ATTEMPTS
+  i === 0 ? GEMINI_RETRY_ATTEMPTS : 1
 
-      );
+);
 
 
       console.log(
@@ -1232,9 +1232,11 @@ async function testGeminiModels() {
 
         TEST_SCHEMA,
 
-        GEMINI_RETRY_ATTEMPTS
+target.role === "primary"
+  ? GEMINI_RETRY_ATTEMPTS
+  : 1
 
-      );
+);
 
 
       if (
@@ -1600,7 +1602,12 @@ async function generateVideo(body) {
 
   const duration = Number.isFinite(rawDuration)
 
-    ? Math.min(180, Math.max(5, rawDuration))
+    ? Number(
+        Math.min(
+          180,
+          Math.max(5, rawDuration)
+        ).toFixed(1)
+      )
 
     : 60;
 
