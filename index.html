@@ -1527,9 +1527,21 @@ function extractGeneratedScenes(payload){
 
   if(typeof value==="object"){
 
-   if(Array.isArray(value.scenes)){
-    return value.scenes;
-   }
+   // SHORTSMAKER AI GENERATOR 4.6-2
+
+if(
+ Array.isArray(value.sceneDetails) &&
+ value.sceneDetails.length
+){
+ return value.sceneDetails;
+}
+
+if(
+ Array.isArray(value.scenes) &&
+ value.scenes.length
+){
+ return value.scenes;
+}
 
    [
     "data",
@@ -1903,7 +1915,9 @@ function playVoice(){
 
  const narrationScenes=scenes.filter(scene=>
   normalizeScene(scene).narration.trim()
- );
+ );mediaUrl: item.mediaUrl || "",
+mediaPageURL: item.mediaPageURL || "",
+mediaCredit: item.mediaCredit || ""
 
  if(!narrationScenes.length){
 
