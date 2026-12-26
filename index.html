@@ -244,12 +244,33 @@ placeholder="예: 세계에서 가장 인기 있는 여행지">
 
 <label>검색 플랫폼</label>
 <select id="trendPlatform">
-<option>YouTube</option>
-<option>TikTok</option>
-<option>Instagram</option>
-<option>Facebook</option>
-<option>Global All Platforms</option>
+
+<option value="YouTube">
+YouTube (현재 지원)
+</option>
+
+<option value="TikTok" disabled>
+TikTok (연동 준비 중)
+</option>
+
+<option value="Instagram" disabled>
+Instagram (연동 준비 중)
+</option>
+
+<option value="Facebook" disabled>
+Facebook (연동 준비 중)
+</option>
+
+<option value="Global All Platforms" disabled>
+Global All Platforms (통합 연동 준비 중)
+</option>
+
 </select>
+
+<p class="small">
+현재 YouTube Data API v3 실시간 검색을 지원합니다.
+다른 플랫폼은 공식 API 연결 후 활성화됩니다.
+</p>
 
 <button class="primary" onclick="searchTrends()">
 🔥 글로벌 인기 소재 분석
