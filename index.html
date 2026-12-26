@@ -335,8 +335,13 @@ Include:
 </p>
 
 <!-- END AI CUSTOM GENERATION REQUEST 4.2 -->
-<button class="primary" onclick="generate()">
+<button
+ id="generateButton"
+ class="primary"
+ onclick="generate()">
+
 ✨ AI 쇼츠 대본 자동 생성
+
 </button>
 
 <div id="aiStatus" class="status">
@@ -1407,68 +1412,452 @@ function makeScript(topic,style){
  ];
 }
 
-async function generate(){
+// ==========================================
+// SHORTSMAKER AI GENERATOR 4.6-1
+// STABILITY UPGRADE
+// ==========================================
 
- const topic=document.getElementById("topic").value.trim();
- const style=document.getElementById("style").value;
+// AI 응답에서 장면 데이터 추출
 
- if(!topic){
-  alert("영상 주제를 입력하세요.");
-  return;
- }
+function extractGeneratedScenes(payload){
 
- setStatus("AI 대본 생성 요청 중...");
+ const queue=[payload];
 
- const endpoint=localStorage.getItem("apiEndpoint");
+ let attempts=0;
 
- if(endpoint){
+ function isSceneArray(value){
 
-  try{
-
-   const response=await fetch(
-    endpoint.replace(/\/$/,"")+"/api/generate",
-    {
-     method:"POST",
-     headers:{"Content-Type":"application/json"},
-     body:JSON.stringify({
- topic,
- style,
- language:document.getElementById("language").value,
- length:document.getElementById("videoLength").value,
- customInstructions:
-  document.getElementById("generationRequest").value.trim().slice(0,4000)
-})
-    }
+  return Array.isArray(value)&&
+   value.length>0&&
+   value.some(item=>
+    typeof item==="string"||
+    (
+     item&&
+     typeof item==="object"&&
+     [
+      "narration",
+      "voiceover",
+      "voice",
+      "script",
+      "caption",
+      "visual",
+      "visualDescription",
+      "description",
+      "pixabayKeywords",
+      "title"
+     ].some(key=>key in item)
+    )
    );
 
-   if(!response.ok) throw new Error("API 오류");
+ }
 
-   const data=await response.json();
+ function parseText(value){
 
-   if(!Array.isArray(data.scenes)){
-    throw new Error("응답 형식 오류");
+  const text=String(value||"").trim();
+
+  if(!text)return null;
+
+  const cleaned=text
+   .replace(/^```(?:json)?\s*/i,"")
+   .replace(/\s*```$/,"")
+   .trim();
+
+  try{
+   return JSON.parse(cleaned);
+  }catch(error){}
+
+  for(const pair of [
+   ["{","}"],
+   ["[","]"]
+  ]){
+
+   const start=cleaned.indexOf(pair[0]);
+
+   const end=cleaned.lastIndexOf(pair[1]);
+
+   if(start>=0&&end>start){
+
+    try{
+
+     return JSON.parse(
+      cleaned.slice(start,end+1)
+     );
+
+    }catch(error){}
+
    }
 
-   scenes=data.scenes;
-   drawScenes();
-   setStatus("서버 AI 대본 생성 완료");
-   return;
+  }
 
-  }catch(error){
+  return null;
 
-   setStatus("서버 연결 실패. 기본 대본을 생성합니다.");
+ }
+
+ while(queue.length&&attempts<40){
+
+  const value=queue.shift();
+
+  attempts++;
+
+  if(!value)continue;
+
+  if(typeof value==="string"){
+
+   const parsed=parseText(value);
+
+   if(parsed!==null){
+    queue.push(parsed);
+   }
+
+   continue;
+
+  }
+
+  if(Array.isArray(value)){
+
+   if(isSceneArray(value)){
+    return value;
+   }
+
+   queue.push(...value.slice(0,20));
+
+   continue;
+
+  }
+
+  if(typeof value==="object"){
+
+   if(Array.isArray(value.scenes)){
+    return value.scenes;
+   }
+
+   [
+    "data",
+    "result",
+    "output",
+    "response",
+    "content",
+    "text",
+    "output_text",
+    "generatedText",
+    "script"
+   ].forEach(key=>{
+
+    if(value[key]!==undefined){
+     queue.push(value[key]);
+    }
+
+   });
 
   }
 
  }
 
- scenes=makeScript(topic,style);
-
- drawScenes();
-
- setStatus("기본 대본 생성 완료. 실제 AI 생성은 API 연결 필요.");
+ return null;
 
 }
+
+
+// ==========================================
+// MAIN AI GENERATION
+// ==========================================
+
+async function generate(){
+
+ const topic=
+  document.getElementById("topic").value.trim();
+
+ const style=
+  document.getElementById("style").value;
+
+ const button=
+  document.getElementById("generateButton")||
+  document.querySelector('button[onclick="generate()"]');
+
+ // 중복 요청 방지
+
+ if(window.__shortsmakerGenerateBusy){
+  return;
+ }
+
+ if(!topic){
+
+  alert("영상 주제를 입력하세요.");
+
+  return;
+
+ }
+
+ // 서버 주소 확인
+
+ const rawEndpoint=(
+  document.getElementById("apiEndpoint").value||
+  localStorage.getItem("apiEndpoint")||
+  ""
+ ).trim();
+
+ let endpoint="";
+
+ try{
+
+  if(!rawEndpoint){
+   throw new Error("Railway 서버 주소가 없습니다.");
+  }
+
+  const url=new URL(rawEndpoint);
+
+  if(!["http:","https:"].includes(url.protocol)){
+   throw new Error("올바르지 않은 서버 주소입니다.");
+  }
+
+  endpoint=url.href.replace(/\/+$/,"");
+
+ }catch(error){
+
+  setStatus("❌ 서버 설정 오류: "+error.message);
+
+  return;
+
+ }
+
+ // 생성 시작
+
+ window.__shortsmakerGenerateBusy=true;
+
+ localStorage.setItem("apiEndpoint",endpoint);
+
+ if(button){
+
+  button.disabled=true;
+
+  button.textContent="⏳ Gemini AI 생성 중...";
+
+ }
+
+ setStatus(
+  "Gemini AI가 쇼츠 대본을 생성하고 있습니다."
+ );
+
+ const controller=new AbortController();
+
+ const timeoutMs=180000;
+
+ const timer=setTimeout(
+  ()=>controller.abort(),
+  timeoutMs
+ );
+
+ try{
+
+  // AI 서버 요청
+
+  const response=await fetch(
+   endpoint+"/api/generate",
+   {
+
+    method:"POST",
+
+    headers:{
+     "Content-Type":"application/json",
+     "Accept":"application/json"
+    },
+
+    body:JSON.stringify({
+
+     topic:topic,
+
+     style:style,
+
+     language:
+      document.getElementById("language").value,
+
+     length:
+      document.getElementById("videoLength").value,
+
+     customInstructions:
+      document.getElementById("generationRequest")
+       .value.trim().slice(0,4000)
+
+    }),
+
+    signal:controller.signal
+
+   }
+  );
+
+  // 서버 응답 읽기
+
+  const raw=await response.text();
+
+  let data={};
+
+  try{
+
+   data=raw.trim()
+    ?JSON.parse(raw)
+    :{};
+
+  }catch(error){
+
+   if(response.ok){
+
+    throw new Error(
+     "서버 JSON 응답 형식 오류: "+
+     raw.slice(0,300)
+    );
+
+   }
+
+  }
+
+  // HTTP 오류 처리
+
+  if(!response.ok){
+
+   const message=
+    data.error||
+    data.message||
+    raw.slice(0,300)||
+    "서버 HTTP 오류";
+
+   throw new Error(
+    "HTTP "+response.status+": "+message
+   );
+
+  }
+
+  // AI 생성 실패 확인
+
+  if(
+   data.success===false||
+   data.ok===false
+  ){
+
+   throw new Error(
+    data.error||
+    data.message||
+    "Gemini AI 생성 실패"
+   );
+
+  }
+
+  // 다양한 응답 구조 지원
+
+  const rawScenes=
+   extractGeneratedScenes(data);
+
+  if(
+   !Array.isArray(rawScenes)||
+   rawScenes.length===0
+  ){
+
+   throw new Error(
+    "AI 응답에서 유효한 scenes 배열을 찾을 수 없습니다."
+   );
+
+  }
+
+  // 최대 200개 장면 처리
+
+  const generatedScenes=
+   rawScenes.slice(0,200).map((scene,index)=>
+    normalizeScene(scene,index)
+   );
+
+  // 빈 장면 제거
+
+  const validScenes=generatedScenes.filter(scene=>
+   [
+    scene.narration,
+    scene.caption,
+    scene.visual
+   ].some(value=>
+    String(value||"").trim().length>0
+   )
+  );
+
+  if(!validScenes.length){
+
+   throw new Error(
+    "AI가 생성한 장면에 사용할 콘텐츠가 없습니다."
+   );
+
+  }
+
+  // 정상 생성 결과 적용
+
+  scenes=validScenes;
+
+  drawScenes();
+
+  // 완료 상태
+
+  let message=
+   "✅ Gemini AI 쇼츠 대본 생성 성공 | "+
+   validScenes.length+"개 장면";
+
+  if(rawScenes.length>200){
+
+   message+=" | 최대 200개 장면 적용";
+
+  }
+
+  setStatus(message);
+
+  console.log(
+   "SHORTSMAKER AI GENERATION SUCCESS",
+   {
+    topic:topic,
+    style:style,
+    language:document.getElementById("language").value,
+    scenes:validScenes.length
+   }
+  );
+
+ }catch(error){
+
+  console.error(
+   "SHORTSMAKER AI GENERATION ERROR:",
+   error
+  );
+
+  const message=
+   error.name==="AbortError"
+    ?"서버 응답 시간 초과 (180초)"
+    :error.message;
+
+  setStatus(
+   "❌ AI 쇼츠 생성 실패: "+message
+  );
+
+ }finally{
+
+  clearTimeout(timer);
+
+  window.__shortsmakerGenerateBusy=false;
+
+  if(button){
+
+   button.disabled=false;
+
+   button.textContent=
+    "✨ AI 쇼츠 대본 자동 생성";
+
+  }
+
+ }
+
+}
+
+// ==========================================
+// END AI GENERATOR 4.6-1
+// ==========================================
+ 
+
+ 
+ 
+   
+ 
 
 
 // ==========================================
