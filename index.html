@@ -1936,9 +1936,13 @@ function playVoice(){
 
  const narrationScenes=scenes.filter(scene=>
   normalizeScene(scene).narration.trim()
- );mediaUrl: item.mediaUrl || "",
-mediaPageURL: item.mediaPageURL || "",
-mediaCredit: item.mediaCredit || ""
+ );
+ 
+const narrationScenes = scenes
+  .map((scene, index) => normalizeScene(scene, index))
+  .filter(scene =>
+    String(scene.narration || "").trim()
+  );
 
  if(!narrationScenes.length){
 
