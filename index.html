@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080b14">
 
-<title>SHORTSMAKER AI PRO GLOBAL 4.1</title>
+<title>SHORTSMAKER AI PRO GLOBAL 4.6-2</title>
 
 <style>
 *{box-sizing:border-box}
@@ -1906,7 +1906,7 @@ function playVoice(){
 
  }
 
- if(!scenes.length){
+ if(!Array.isArray(scenes)||!scenes.length){
 
   alert("먼저 AI 쇼츠 대본을 생성하세요.");
 
@@ -1917,23 +1917,27 @@ function playVoice(){
  speechSynthesis.cancel();
 
  const language=normalizeLanguage(
-  document.getElementById("language").value
+  document.getElementById("language").value||"ko-KR"
  );
 
  const voices=speechSynthesis.getVoices();
 
- const selectedVoice=
-  voices.find(v=>v.lang.toLowerCase()===language.toLowerCase())||
-  voices.find(v=>v.lang.toLowerCase().startsWith(
-   language.split("-")[0].toLowerCase()
-  ));
+ const languageCode=language.split("-")[0].toLowerCase();
 
- 
- 
-const narrationScenes = scenes
-  .map((scene, index) => normalizeScene(scene, index))
-  .filter(scene =>
-    String(scene.narration || "").trim()
+ const selectedVoice=
+  voices.find(v=>
+   v.lang.toLowerCase()===language.toLowerCase()
+  )||
+  voices.find(v=>
+   v.lang.toLowerCase().startsWith(languageCode)
+  );
+
+ // 장면별 내레이션 정리
+
+ const narrationScenes=scenes
+  .map((scene,index)=>normalizeScene(scene,index))
+  .filter(scene=>
+   String(scene.narration||"").trim().length>0
   );
 
  if(!narrationScenes.length){
@@ -1958,10 +1962,10 @@ const narrationScenes = scenes
 
   }
 
-  const scene=normalizeScene(narrationScenes[index]);
+  const scene=narrationScenes[index];
 
   const utterance=new SpeechSynthesisUtterance(
-   scene.narration
+   String(scene.narration).trim()
   );
 
   utterance.lang=language;
@@ -1988,9 +1992,11 @@ const narrationScenes = scenes
 
   };
 
-  utterance.onerror=()=>{
+  utterance.onerror=(event)=>{
 
-   status.textContent="❌ 음성 재생 오류";
+   status.textContent=
+    "❌ 음성 재생 오류"+
+    (event.error?" ("+event.error+")":"");
 
   };
 
@@ -2001,6 +2007,7 @@ const narrationScenes = scenes
  speakNext();
 
 }
+ 
 
 // ==========================================
 // END MULTILINGUAL VOICE 4.2
