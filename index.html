@@ -3382,11 +3382,9 @@ async function fetchTrendPage(nextPage=false){
    cards.appendChild(
 
     createTrendCard(
-     item,
-     globalTrendState.resultCount
-    )
-
-   );
+  item,
+  globalTrendState.resultCount - 1
+);
 
   });
 
