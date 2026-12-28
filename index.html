@@ -1928,9 +1928,7 @@ function playVoice(){
    language.split("-")[0].toLowerCase()
   ));
 
- const narrationScenes=scenes.filter(scene=>
-  normalizeScene(scene).narration.trim()
- );
+ 
  
 const narrationScenes = scenes
   .map((scene, index) => normalizeScene(scene, index))
