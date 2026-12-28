@@ -14,7 +14,7 @@ const net = require("node:net");
 // =====================================
 
 const PORT = Number(process.env.PORT || 3000);
-const BACKEND_VERSION = "4.5.2";
+const BACKEND_VERSION = "4.5.3";
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
 const PIXABAY_API_KEY = process.env.PIXABAY_API_KEY;
