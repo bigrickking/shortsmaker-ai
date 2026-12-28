@@ -5,8 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080b14">
 
-<title>SHORTSMAKER AI PRO GLOBAL 4.6-2</title>
-
+<title>SHORTSMAKER AI PRO GLOBAL 4.6-3</title>
 <style>
 *{box-sizing:border-box}
 
@@ -4252,56 +4251,74 @@ async function checkAIStatus(){
 // ==========================================
 // 3. GEMINI PRIMARY + FALLBACK MODEL TEST
 // ==========================================
-
 async function testGeminiModels(){
 
- const status=document.getElementById("aiModelStatus");
+  const status =
+    document.getElementById("aiModelStatus");
 
- const details=document.getElementById("aiModelDetails");
+  const details =
+    document.getElementById("aiModelDetails");
 
- status.textContent=
-  "⏳ Gemini 기본 모델과 대체 모델을 실제 테스트 중입니다...";
+  status.textContent =
+    "⏳ Gemini 모델 테스트 중...";
 
- details.textContent=
-  "Gemini API 응답 대기 중...\n"+
-  "테스트에는 시간이 걸릴 수 있습니다.";
+  try {
 
- try{
+    const result = await requestAIDiagnostics(
+      "/api/ai/test",
+      210000
+    );
 
-  const result=await requestAIDiagnostics(
-   "/api/ai/test",
-   210000
-  );
+    const data = result.data;
 
-  const data=result.data;
+    details.textContent =
+      JSON.stringify(data, null, 2);
 
-  details.textContent=JSON.stringify(
-   data,
-   null,
-   2
-  );
+    const serviceAvailable =
+      data.serviceAvailable === true ||
+      data.primarySuccess === true ||
+      (
+        Boolean(data.fallbackModel) &&
+        data.fallbackSuccess === true
+      );
 
-  if(!result.response.ok||data.success!==true){
+    if (!serviceAvailable) {
 
-   status.textContent=
-    "❌ Gemini 모델 테스트 실패";
+      status.textContent =
+        "❌ Gemini AI 서비스 사용 불가";
 
-   return;
+      return;
+
+    }
+
+    if (
+      !data.primarySuccess &&
+      data.fallbackSuccess
+    ) {
+
+      status.textContent =
+        "⚠️ 기본 모델 장애 — 대체 모델 정상 작동. AI 생성 가능";
+
+    } else if (data.status === "degraded") {
+
+      status.textContent =
+        "⚠️ AI 서비스 사용 가능 — 일부 모델 점검 필요";
+
+    } else {
+
+      status.textContent =
+        "✅ Gemini 기본 모델 정상 작동 — AI 서비스 사용 가능";
+
+    }
+
+  } catch(error) {
+
+    status.textContent =
+      "❌ Gemini 테스트 오류: " + error.message;
 
   }
 
-  status.textContent=
-   "✅ Gemini 기본 모델 + 대체 모델 테스트 성공";
-
- }catch(error){
-
-  status.textContent=
-   "❌ Gemini 테스트 오류: "+error.message;
-
- }
-
 }
-
 
 // ==========================================
 // END GEMINI AI DIAGNOSTICS 4.4-1
