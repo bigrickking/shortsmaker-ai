@@ -1288,48 +1288,64 @@ target.role === "primary"
 
   }
 
+const primary = results.find(
+  item => item.role === "primary"
+);
 
-  const primary = results.find(
-    item => item.role === "primary"
-  );
+const fallback = results.find(
+  item => item.role === "fallback"
+);
 
+const primarySuccess =
+  Boolean(primary?.success);
 
-  const fallback = results.find(
-    item => item.role === "fallback"
-  );
+const fallbackSuccess =
+  fallbackConfigured
+    ? Boolean(fallback?.success)
+    : null;
 
+const serviceAvailable =
+  primarySuccess ||
+  Boolean(fallbackSuccess);
 
-  const fallbackSuccess =
+const status =
+  primarySuccess &&
+  (!fallbackConfigured || fallbackSuccess)
+    ? "healthy"
+    : serviceAvailable
+      ? "degraded"
+      : "unavailable";
 
-    !fallbackConfigured ||
+return {
+  success: serviceAvailable,
 
-    Boolean(fallback?.success);
+  serviceAvailable,
 
+  status,
 
-  return {
+  primaryModel: GEMINI_MODEL,
 
-    success:
+  primarySuccess,
 
-      Boolean(primary?.success) &&
+  fallbackModel:
+    fallbackConfigured
+      ? GEMINI_FALLBACK_MODEL
+      : null,
 
-      fallbackSuccess,
+  fallbackConfigured,
 
-    primaryModel: GEMINI_MODEL,
+  fallbackSuccess,
 
-    primarySuccess:
-      Boolean(primary?.success),
-
-    fallbackModel:
-      fallbackConfigured
+  activeModel:
+    primarySuccess
+      ? GEMINI_MODEL
+      : fallbackSuccess
         ? GEMINI_FALLBACK_MODEL
         : null,
 
-    fallbackSuccess,
-
-    results
-
-  };
-
+  results
+};
+  
 }
 
 // =====================================
